@@ -77,8 +77,14 @@ const landFill = () => { const tints = [...Array(8)].map((_, i) => css(`--land-$
 // zone outlines come from one topology, decoded the first time a page shows the zone; a zone smaller than a pixel
 // on every page that shows it has no outline in it
 const ZONE_SHAPES = Object.fromEntries(H.zoneShapes.objects.zones.geometries.map(g => [g.id, g]));
-const zoneFeature = id => ({ type:'Feature', properties:{ id }, geometry: ZONE_SHAPES[id] ? topojson.feature(H.zoneShapes, ZONE_SHAPES[id]).geometry : null });
-const HIDDEN = { visibility:'none' };
+const ZONE_FEATURES = new Map();
+function zoneFeature(id){
+  if (!ZONE_FEATURES.has(id)) {
+    const g = ZONE_SHAPES[id], family = H.zones[id].family, pattern = B.families[family]?.pattern ? { pattern: true } : {};
+    ZONE_FEATURES.set(id, g ? { type:'Feature', properties:{ id, family, ...pattern }, geometry: topojson.feature(H.zoneShapes, g).geometry } : null);
+  }
+  return ZONE_FEATURES.get(id);
+}
 const routeFeature = (id, coords) => ({ type:'Feature', properties:{ id }, geometry:{ type:'LineString', coordinates: coords } });
 const sliceRoute = (coords, t) => t <= 0 ? [] : turf.lineSliceAlong(turf.lineString(coords), 0, t * turf.length(turf.lineString(coords))).geometry.coordinates;
 function markerEl(m, battle){
@@ -244,7 +250,7 @@ function placeLabels(){
 }
 
 // ---------- map ----------
-const ML = { map:null, ready:false, markers:{}, legs:{}, anim:{}, shown:{}, camera:0, zoneData:new Set(), zoneHide:{}, cardShut:false };
+const ML = { map:null, ready:false, markers:{}, legs:{}, anim:{}, drawn:{}, routeColor:{}, camera:0, zonesIn:new Set(), zoneHide:{}, cardShut:false };
 function mapInit(){
   if (!window.maplibregl) { $('map').innerHTML = `<div class="fail">${esc(T().map_failed_cdn)}</div>`; return; }
   const [w, s, e, n] = H.extent;
@@ -286,36 +292,37 @@ function mapInit(){
     m.addSource('dem', dem); m.addSource('dem-3d', dem);
     m.addLayer({ id:'hill', type:'hillshade', source:'dem', paint: hillPaint() });
     for (const f in B.families) if (B.families[f].pattern) m.addImage('pat-' + f, patternImage(B.families[f].pattern, css(colorVar(f))));
-    for (const id in H.zones) {
-      const f = H.zones[id].family, c = css(colorVar(f));
-      m.addSource('z-' + id, { type:'geojson', data:{ type:'FeatureCollection', features: [] } });
-      m.addLayer({ id:'z-' + id, type:'fill', source:'z-' + id, layout: HIDDEN, paint:{ 'fill-color': c, 'fill-opacity':0, 'fill-opacity-transition':{ duration:600 } } });
-      if (B.families[f].pattern) m.addLayer({ id:'zp-' + id, type:'fill', source:'z-' + id, layout: HIDDEN, paint:{ 'fill-pattern': 'pat-' + f, 'fill-opacity':0, 'fill-opacity-transition':{ duration:600 } } });
-      m.addLayer({ id:'zl-' + id, type:'line', source:'z-' + id, layout: HIDDEN, paint:{ 'line-color': c, 'line-width':1, 'line-opacity':0, 'line-opacity-transition':{ duration:600 } } });
-    }
+    // One source holds the zones on the map and one the routes, each feature styled by its properties, so MapLibre
+    // keeps a few layers rather than three for every zone and route of the story. A zone's opacities and a route's
+    // highlight live in the feature's state, which changes without cutting the tiles again; see fade.
+    const empty = { type:'FeatureCollection', features: [] }, round = { 'line-cap':'round', 'line-join':'round' };
+    m.addSource('zones', { type:'geojson', data: empty, promoteId: 'id' });
+    m.addLayer({ id:'z', type:'fill', source:'zones', paint:{ 'fill-color': zoneColor(), 'fill-opacity': state('f', 0) } });
+    m.addLayer({ id:'zp', type:'fill', source:'zones', filter: ['has', 'pattern'], paint:{ 'fill-pattern': ['concat', 'pat-', ['get', 'family']], 'fill-opacity': state('p', 0) } });
+    m.addLayer({ id:'zl', type:'line', source:'zones', paint:{ 'line-color': zoneColor(), 'line-width': state('w', 1), 'line-opacity': state('l', 0) } });
     m.addLayer({ id:'borders', type:'line', source:'countries', paint:{ 'line-color': css('--border'), 'line-width':0.8, 'line-dasharray':[2, 2] } });
     m.addLayer({ id:'land-outline', type:'line', source:'land', paint:{ 'line-color': css('--ink'), 'line-width':1.2 } });
-    for (const id in H.routes) {
-      m.addSource('r-' + id, { type:'geojson', data: routeFeature(id, []) });
-      const offset = H.routes[id].offset; // line-offset and the arrows' offset both count to the right of travel
-      m.addLayer({ id:'rc-' + id, type:'line', source:'r-' + id, layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color': css('--paper'), 'line-width':5, 'line-offset': offset } });
-      const paint = { 'line-color': css(routeVar(id)), 'line-width':2.5, 'line-offset': offset };
-      if (H.routes[id].style === 'dashed') paint['line-dasharray'] = [2, 1.5];
-      m.addLayer({ id:'r-' + id, type:'line', source:'r-' + id, layout:{ 'line-cap':'round', 'line-join':'round' }, paint });
-      if (H.routes[id].arrows) m.addLayer({ id:'ra-' + id, type:'symbol', source:'r-' + id,
-        layout:{ 'symbol-placement':'line', 'symbol-spacing':70, 'icon-image': arrowFor(css(routeVar(id))), 'icon-rotation-alignment':'map', 'icon-allow-overlap':true, 'icon-ignore-placement':true, 'icon-keep-upright':false, 'icon-offset':[0, offset] } });
-    }
-    m.addSource('emblem', { type:'geojson', data: { type:'FeatureCollection', features: [] } });
+    // line-offset and the arrows' offset both count to the right of travel
+    m.addSource('routes', { type:'geojson', data: empty, promoteId: 'id' });
+    const hl = (on, off) => ['case', ['boolean', ['feature-state', 'hl'], false], on, off], offset = ['get', 'offset'];
+    m.addLayer({ id:'rc', type:'line', source:'routes', layout: round, paint:{ 'line-color': css('--paper'), 'line-width': hl(8, 5), 'line-offset': offset } });
+    const line = { 'line-color': ['get', 'color'], 'line-width': hl(4.5, 2.5), 'line-offset': offset };
+    m.addLayer({ id:'r', type:'line', source:'routes', filter: ['!', ['get', 'dashed']], layout: round, paint: line });
+    m.addLayer({ id:'r-dash', type:'line', source:'routes', filter: ['get', 'dashed'], layout: round, paint:{ ...line, 'line-dasharray':[2, 1.5] } });
+    // the arrows' offset is an array, which a feature's properties cannot give: one case per offset the story uses
+    const offsets = [...new Set(Object.values(H.routes).map(r => r.offset ?? 0))];
+    m.addLayer({ id:'ra', type:'symbol', source:'routes', filter: ['has', 'arrow'],
+      layout:{ 'symbol-placement':'line', 'symbol-spacing':70, 'icon-image': ['get', 'arrow'], 'icon-rotation-alignment':'map', 'icon-allow-overlap':true, 'icon-ignore-placement':true, 'icon-keep-upright':false,
+        'icon-offset': ['match', offset, ...offsets.flatMap(o => [o, ['literal', [0, o]]]), ['literal', [0, 0]]] } });
+    m.addSource('emblem', { type:'geojson', data: empty });
     // the GPU smooths the emblem's edges, since MapLibre's edge pass draws covered shapes' edges over the shapes on top
     m.addLayer({ id:'emblem', type:'fill', source:'emblem', paint:{ 'fill-color': emblemFill(), 'fill-opacity': emblemOpacity(null), 'fill-antialias': false } });
     m.addLayer({ id:'emblem-hl', type:'line', source:'emblem', filter: emblemOutline(null), paint:{ 'line-color': css('--ink'), 'line-width': 2 } });
     if (H.labels) labelsInit();
     leadersInit();
-    for (const id in H.battles) {
-      if (!H.battles[id].front) continue;
-      m.addSource('bf-' + id, { type:'geojson', data: routeFeature(id, H.battles[id].front) });
-      m.addLayer({ id:'bf-' + id, type:'line', source:'bf-' + id, layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color': css('--accent'), 'line-width':3, 'line-dasharray':[1, 2], 'line-opacity':0, 'line-opacity-transition':{ duration:600 } } });
-    }
+    const fronts = Object.keys(H.battles).filter(id => H.battles[id].front);
+    m.addSource('fronts', { type:'geojson', data:{ type:'FeatureCollection', features: fronts.map(id => routeFeature(id, H.battles[id].front)) }, promoteId: 'id' });
+    m.addLayer({ id:'bf', type:'line', source:'fronts', layout: round, paint:{ 'line-color': css('--accent'), 'line-width':3, 'line-dasharray':[1, 2], 'line-opacity': state('o', 0) } });
     ML.ready = true; mapApply(here(), true);
   });
 }
@@ -337,11 +344,11 @@ function mapTheme(){
   for (const [k, v] of Object.entries(hillPaint())) m.setPaintProperty('hill', k, v);
   m.setPaintProperty('borders', 'line-color', css('--border'));
   m.setPaintProperty('land-outline', 'line-color', css('--ink'));
-  for (const id in H.zones) { const c = css(colorVar(H.zones[id].family)); m.setPaintProperty('z-' + id, 'fill-color', c); m.setPaintProperty('zl-' + id, 'line-color', c); }
+  m.setPaintProperty('z', 'fill-color', zoneColor()); m.setPaintProperty('zl', 'line-color', zoneColor());
   for (const f in B.families) if (B.families[f].pattern) m.updateImage('pat-' + f, patternImage(B.families[f].pattern, css(colorVar(f))));
-  for (const id in H.routes) { m.setPaintProperty('rc-' + id, 'line-color', css('--paper')); m.setPaintProperty('r-' + id, 'line-color', css(routeVar(id))); }
+  m.setPaintProperty('rc', 'line-color', css('--paper'));
   routeColors(here());
-  for (const id in H.battles) if (H.battles[id].front) m.setPaintProperty('bf-' + id, 'line-color', css('--accent'));
+  m.setPaintProperty('bf', 'line-color', css('--accent'));
   m.setPaintProperty('emblem', 'fill-color', emblemFill()); m.setPaintProperty('emblem-hl', 'line-color', css('--ink'));
 }
 // an emblem feature takes its family's colour in the current theme, else its own colour
@@ -365,29 +372,71 @@ function emblemLook(id){
 const ZONE_LOOK = { off: [0, 0, 0, 1], base: [0.38, 0.7, 0.9, 1], on: [0.62, 0.95, 1, 2.5], dim: [0.16, 0.3, 0.4, 1] };
 // a family's opacity scales its fill in every look, against the base fill of 0.38
 const fillScale = family => (B.families[family]?.opacity ?? ZONE_LOOK.base[0]) / ZONE_LOOK.base[0];
-function zonePaint(id, look, ms){
-  const m = ML.map, [base, pattern, line, width] = ZONE_LOOK[look], fill = Math.min(1, base * fillScale(H.zones[id].family));
-  m.setPaintProperty('z-' + id, 'fill-opacity-transition', { duration: ms }); m.setPaintProperty('z-' + id, 'fill-opacity', fill);
-  if (m.getLayer('zp-' + id)) { m.setPaintProperty('zp-' + id, 'fill-opacity-transition', { duration: ms }); m.setPaintProperty('zp-' + id, 'fill-opacity', pattern); }
-  m.setPaintProperty('zl-' + id, 'line-opacity-transition', { duration: ms }); m.setPaintProperty('zl-' + id, 'line-opacity', line);
-  m.setPaintProperty('zl-' + id, 'line-width', width);
+// a value from the feature's state, else the default
+const state = (key, fallback) => ['coalesce', ['feature-state', key], fallback];
+// a zone takes its family's colour in the current theme
+function zoneColor(){
+  const fams = Object.keys(B.families);
+  return fams.length ? ['match', ['get', 'family'], ...fams.flatMap(f => [f, css(colorVar(f))]), css('--accent')] : css('--accent');
 }
-// a zone joins the map when a page shows it, its data loaded the first time, and leaves once it has faded out,
-// so MapLibre cuts tiles only for the zones on the page
-function zoneShow(id, on){
-  const m = ML.map, shown = m.getLayoutProperty('z-' + id, 'visibility') === 'visible';
-  const visible = v => { for (const l of ['z-', 'zp-', 'zl-']) if (m.getLayer(l + id)) m.setLayoutProperty(l + id, 'visibility', v ? 'visible' : 'none'); };
-  clearTimeout(ML.zoneHide[id]);
-  if (on) {
-    if (!ML.zoneData.has(id)) { ML.zoneData.add(id); m.getSource('z-' + id).setData(zoneFeature(id)); }
-    if (!shown) visible(true);
-    zonePaint(id, 'base', 600);
-  } else if (shown) {
-    zonePaint(id, 'off', 600);
-    ML.zoneHide[id] = setTimeout(() => visible(false), 600);
+// The fader eases a feature's state from where it stands to a target, frame by frame, as MapLibre's transitions ease
+// a layer's paint; MapLibre has no transition for a feature's state. FD.at holds each feature's last state.
+const FD = { run: new Map(), at: new Map(), frame: 0 };
+const fadeNow = (f, now) => { const t = f.ms ? Math.min(1, (now - f.t0) / f.ms) : 1, v = {}; for (const k in f.to) v[k] = f.from[k] + (f.to[k] - f.from[k]) * t; return v; };
+function fade(source, id, to, ms){
+  const key = source + '\n' + id, now = performance.now(), running = FD.run.get(key);
+  const was = running ? fadeNow(running, now) : FD.at.get(key) ?? {}, from = {};
+  for (const k in to) from[k] = was[k] ?? to[k];
+  FD.run.set(key, { source, id, from, to, t0: now, ms });
+  if (!ms) return fadeFrame();
+  FD.frame ||= requestAnimationFrame(fadeFrame);
+}
+function fadeFrame(){
+  FD.frame = 0; const now = performance.now();
+  for (const [key, f] of FD.run) {
+    const v = fadeNow(f, now); FD.at.set(key, v); ML.map.setFeatureState({ source: f.source, id: f.id }, v);
+    if (now - f.t0 >= f.ms) FD.run.delete(key);
   }
+  if (FD.run.size) FD.frame ||= requestAnimationFrame(fadeFrame);
 }
-function routeWidth(id, on){ ML.map.setPaintProperty('r-' + id, 'line-width', on ? 4.5 : 2.5); ML.map.setPaintProperty('rc-' + id, 'line-width', on ? 8 : 5); }
+function zonePaint(id, look, ms){
+  const [base, pattern, line, width] = ZONE_LOOK[look];
+  fade('zones', id, { f: Math.min(1, base * fillScale(H.zones[id].family)), p: pattern, l: line, w: width }, ms);
+}
+// the zones source holds the zones on the map, in the story's order
+const flushZones = () => ML.map.getSource('zones').setData({ type:'FeatureCollection', features: Object.keys(H.zones).filter(id => ML.zonesIn.has(id)).map(zoneFeature).filter(Boolean) });
+// a zone joins the map when a page shows it and leaves once it has faded out, so MapLibre cuts tiles only for the
+// zones on the page; returns whether the zones source must change
+function zoneShow(id, on){
+  const shown = ML.zonesIn.has(id);
+  if (on) {
+    clearTimeout(ML.zoneHide[id]); delete ML.zoneHide[id];
+    if (!shown) { ML.zonesIn.add(id); zonePaint(id, 'off', 0); }
+    zonePaint(id, 'base', 600);
+    return !shown;
+  }
+  if (shown && !(id in ML.zoneHide)) {
+    zonePaint(id, 'off', 600);
+    ML.zoneHide[id] = setTimeout(() => {
+      delete ML.zoneHide[id]; ML.zonesIn.delete(id);
+      ML.zoneFrame ||= requestAnimationFrame(() => { ML.zoneFrame = 0; flushZones(); }); // zones that fade together leave together
+    }, 600);
+  }
+  return false;
+}
+// the routes source holds the page's routes as far as each has drawn, in its colour on the page
+function flushRoutes(){
+  const features = [];
+  for (const id of here().routes) {
+    const coords = ML.drawn[id]; if (coords.length < 2) continue;
+    const r = H.routes[id], color = ML.routeColor[id], arrow = r.arrows ? { arrow: arrowFor(color) } : {};
+    features.push({ type:'Feature', geometry:{ type:'LineString', coordinates: coords }, properties:{ id, color, offset: r.offset ?? 0, dashed: r.style === 'dashed', ...arrow } });
+  }
+  ML.map.getSource('routes').setData({ type:'FeatureCollection', features });
+}
+// many routes draw at once: they change the source once a frame
+const drawRoutes = () => { ML.routeFrame ||= requestAnimationFrame(() => { ML.routeFrame = 0; flushRoutes(); }); };
+function routeWidth(id, on){ ML.map.setFeatureState({ source: 'routes', id }, { hl: on }); }
 // point: where to show the name beside the pointer; null pins it at the top of the map; label false shows none
 function setHighlight(kind, id, point, label = true){
   const m = ML.map; if (!m || !ML.ready) return;
@@ -418,7 +467,7 @@ function clearHighlight(){
 // since lines are thin, then the smallest zone containing the point, the most specific one; the query counts each
 // route's line-offset
 function hitAt(pt){
-  const m = ML.map, page = here(), routes = page.routes.map(r => 'r-' + r), zoneLayers = page.zones.map(z => 'z-' + z);
+  const m = ML.map, page = here(), routes = page.routes.length ? ['r', 'r-dash'] : [];
   if (Object.keys(page.emblemNames).length) {
     const unit = m.queryRenderedFeatures([[pt.x - 3, pt.y - 3], [pt.x + 3, pt.y + 3]], { layers: ['emblem'] }).find(f => page.emblemNames[f.properties.id]);
     if (unit) return { kind: 'unit', id: unit.properties.id };
@@ -428,7 +477,8 @@ function hitAt(pt){
     const route = m.queryRenderedFeatures(r ? [[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]] : [pt.x, pt.y], { layers: routes })[0];
     if (route) return { kind: 'route', id: route.properties.id };
   }
-  const zones = zoneLayers.length ? m.queryRenderedFeatures([pt.x, pt.y], { layers: zoneLayers }).map(f => f.properties.id) : [];
+  // a zone still fading out of the last page is not under the point
+  const zones = page.zones.length ? m.queryRenderedFeatures([pt.x, pt.y], { layers: ['z'] }).map(f => f.properties.id).filter(id => page.zones.includes(id)) : [];
   zones.sort((a, b) => H.zones[a].area - H.zones[b].area);
   return zones.length ? { kind: 'zone', id: zones[0] } : null;
 }
@@ -464,11 +514,10 @@ function renderView(){
 function routeColors(page){
   const legs = routeLegs(page);
   for (const id of page.routes) {
-    const c = legColor(id, legs[id]);
-    ML.map.setPaintProperty('r-' + id, 'line-color', c);
-    if (H.routes[id].arrows) ML.map.setLayoutProperty('ra-' + id, 'icon-image', arrowFor(c));
+    const c = ML.routeColor[id] = legColor(id, legs[id]);
     ML.legs[id]?.getElement().style.setProperty('--rc', c);
   }
+  drawRoutes();
 }
 // the leg numbers, each at the start of its leg, or a little along it where a marker or another number sits on the
 // start, a thirtieth of the page's width away; a number shows once its leg has drawn that far
@@ -491,22 +540,24 @@ function mapApply(page, first){
   camera(page, first ? 0 : DUR);
   renderView();
   ML.hl = null; $('hl-label').hidden = true;
-  for (const id in H.zones) zoneShow(id, page.zones.includes(id));
-  for (const id in H.routes) routeWidth(id, false);
-  const fresh = page.routes.filter(id => !ML.shown[id]), freshLegs = [...new Set(fresh.map(id => legOf(page, id)))];
+  let zonesChanged = false;
+  for (const id in H.zones) zonesChanged = zoneShow(id, page.zones.includes(id)) || zonesChanged;
+  if (zonesChanged) flushZones();
+  m.removeFeatureState({ source: 'routes' }); // no route stays highlighted
+  const fresh = page.routes.filter(id => !(id in ML.drawn)), freshLegs = [...new Set(fresh.map(id => legOf(page, id)))];
   legMarkers(page);
   for (const id in H.routes) {
-    const on = page.routes.includes(id); const src = m.getSource('r-' + id); const coords = H.routes[id].coordinates;
+    const on = page.routes.includes(id), coords = H.routes[id].coordinates;
     cancelAnimationFrame(ML.anim[id]);
-    if (!on) { src.setData(routeFeature(id, [])); ML.shown[id] = false; continue; }
-    if (ML.shown[id]) { src.setData(routeFeature(id, coords)); ML.legs[id]?.getElement().classList.add('in'); continue; }
-    ML.shown[id] = true;
+    if (!on) { delete ML.drawn[id]; continue; }
+    if (id in ML.drawn) { ML.drawn[id] = coords; ML.legs[id]?.getElement().classList.add('in'); continue; }
+    ML.drawn[id] = [];
     const t0 = performance.now() + (first ? 0 : DUR * 0.6) + freshLegs.indexOf(legOf(page, id)) * DUR, len = DUR || 1;
-    const tick = now => { const t = Math.min(1, Math.max(0, (now - t0) / len)); src.setData(routeFeature(id, sliceRoute(coords, t))); if (ML.legs[id] && t >= ML.legs[id].at) ML.legs[id].getElement().classList.add('in'); if (t < 1) ML.anim[id] = requestAnimationFrame(tick); };
+    const tick = now => { const t = Math.min(1, Math.max(0, (now - t0) / len)); ML.drawn[id] = sliceRoute(coords, t); drawRoutes(); if (ML.legs[id] && t >= ML.legs[id].at) ML.legs[id].getElement().classList.add('in'); if (t < 1) ML.anim[id] = requestAnimationFrame(tick); };
     ML.anim[id] = requestAnimationFrame(tick);
   }
   routeColors(page);
-  for (const id in H.battles) if (H.battles[id].front) m.setPaintProperty('bf-' + id, 'line-opacity', page.battle === id ? 0.9 : 0);
+  for (const id in H.battles) if (H.battles[id].front) fade('fronts', id, { o: page.battle === id ? 0.9 : 0 }, 600);
   m.getSource('emblem').setData(page.emblem ?? { type:'FeatureCollection', features: [] }); emblemLook(null);
   mapMarkers(page);
   closeBattle();
