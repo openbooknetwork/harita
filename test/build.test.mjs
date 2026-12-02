@@ -1020,7 +1020,7 @@ test('an image folder used the wrong way stops the build, naming the folder', as
       /010-landnam\/text\/en\.md: image "farm-a1b2c3" is in content\/settlement-of-iceland\/shared\/images\/farm-a1b2c3 and content\/shared\/images\/farm-a1b2c3, keep one/],
     // every image is an image folder
     [root => append(root, `${STORY}/pages/010-landnam/page.yaml`, 'images:\n  farm: { file: farm.svg, caption: A farm }'), /010-landnam\/page\.yaml:\n  images: images live in image folders, content\/<story>\/shared\/images\/<name>-<six hex digits>\/, and kitap image <file> <name> makes one/],
-    [root => fs.writeFileSync(path.join(root, STORY, 'shared/images.yaml'), 'farm: { file: farm.svg, caption: A farm }\n'), /shared\/images\.yaml: images live in image folders/],
+    [root => fs.writeFileSync(path.join(root, STORY, 'shared/images.yaml'), 'farm: { file: farm.svg, caption: A farm }\n'), /shared\/images\.yaml:[\s\S]*an image lives in its folder, kitap image <file> <name> makes one/],
     [root => append(root, `${STORY}/story.yaml`, 'cover: cover.jpg'), /story\.yaml:\n  cover: the id of an image folder the story can show, kitap image <file> <name> --story <story> makes one/],
     [root => { folder(root, 'content/shared/images/farm-a1b2c3', { 'image.svg': svg, 'image.yaml': 'caption: A farm\n' }); use(root, '../images/farm-a1b2c3'); }, /010-landnam\/text\/en\.md: unknown image "\.\.\/images\/farm-a1b2c3", an image id is lowercase letters, digits and dashes/],
   ];
@@ -1512,4 +1512,20 @@ test('a marker takes a rank, a whole number that says which of two overlapping i
   assert.ok(ranks.includes(2) && ranks.every(Number.isInteger), 'the bundle carries each marker\'s rank');
   edit(root, `${STORY}/shared/markers.yaml`, 'rank: 2', 'rank: high');
   await assert.rejects(make(root), /markers\.yaml.*rank/s);
+});
+
+test("a story's shared/images.yaml names the images of its markers and cards, and a book-wide battle keeps its own", async () => {
+  const root = copy();
+  const own = await image({ root, file: svgFile(root, 'farm'), name: 'farm', caption: 'The farm', story: 'settlement-of-iceland', log: quiet });
+  fs.writeFileSync(path.join(root, STORY, 'shared/images.yaml'), `the-farm: ${own}\nthe-quay: none\n`);
+  edit(root, `${STORY}/shared/markers.yaml`, 'icon: house', 'icon: house\n  image: the-farm');
+  skirmish(root);
+  append(root, `${STORY}/pages/010-landnam/page.yaml`, 'battle: skirmish-900');
+  append(root, `${STORY}/shared/battles/skirmish-900/battle.yaml`, 'images: [the-farm, the-quay]');
+  append(root, `${BATTLE}/battle.yaml`, 'images: [the-farm]');
+  await make(root);
+  const B = bundleOf(root);
+  assert.equal(B.markers.reykjavik.image, own, 'the marker shows the folder the name gives');
+  assert.deepEqual(B.battles['skirmish-900'].images, [own], 'the card shows it, and none for the name given none');
+  assert.ok(B.images['the-farm'].placeholder, "a book-wide battle sees no story's names: the name waits there");
 });

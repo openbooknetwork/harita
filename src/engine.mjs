@@ -190,7 +190,9 @@ function readStory(story, ctx) {
           label: s.T(m.label, `markers.${own}.label`, { shared: true }), note: m.note ? s.T(m.note, `markers.${own}.note`) : ctx.emptyText() }, rel(markerFile), 'marker', dir);
       });
     });
-    if (exists(path.join(dir, 'images.yaml'))) attempt(dir, () => fail(rel(path.join(dir, 'images.yaml')), 'images live in image folders, content/<story>/shared/images/<name>-<six hex digits>/, and kitap image <file> <name> makes one'));
+    // a story's shared/images.yaml gives its image names (see kitap's README); in any other folder it is the old form
+    const ownNames = dir === path.dirname(ctx.storyImages);
+    if (!ownNames && exists(path.join(dir, 'images.yaml'))) attempt(dir, () => fail(rel(path.join(dir, 'images.yaml')), 'images live in image folders, content/<story>/shared/images/<name>-<six hex digits>/, and kitap image <file> <name> makes one'));
     if (exists(path.join(dir, 'battles.yaml'))) fail(rel(path.join(dir, 'battles.yaml')), 'battles live in folders now, one per battle: content/<story>/shared/battles/<id>/battle.yaml, or content/shared/battles/<id>/battle.yaml for a battle several stories share');
   };
 
