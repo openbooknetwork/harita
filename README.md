@@ -504,7 +504,7 @@ languages: [en, tr]
 default_language: en
 extent: [25, 35.6, 44, 42.6]        # west, south, east, north
 land: [Turkey]                      # zones are clipped to these countries
-countries: [Turkey, Greece, ...]    # Natural Earth names, drawn with borders
+countries: [Turkey, Greece, ...]    # Natural Earth names, drawn with borders; lakes of 100 km2 and more show as water
 families:
   british: { priority: 0, color: "#a06b1f", color_dark: "#d19b4a" }
   greek:   { priority: 3, color: "#2f6a9f", color_dark: "#6fa3d6" }
@@ -682,7 +682,7 @@ is cut to the countries of its own `clip`, else to the story's land, whatever th
 
 `harita zones` finds the zones of different stories that look like one region. Names can mislead, and two hands
 draw one border with different points, so it compares land: each zone cut to the Natural Earth land it covers, at
-1:50m, then the land both cover over the land either covers. It prints the pairs at 90% or more, the same land from
+1:50m and without the large lakes, then the land both cover over the land either covers. It prints the pairs at 90% or more, the same land from
 98%, a copy of the same drawing found by a hash of its points, the widest gap between the two borders in km and
 where it is. It writes `.cache/harita/zones.html` to look at them, the two zones over the land with the gap marked.
 
@@ -944,7 +944,7 @@ clockwise from north, 0 by default. `exaggeration` multiplies the heights, 2 by 
 turn and tilt the view by dragging with the right mouse button or with Ctrl held, or with two fingers. The
 next page opens at its own view.
 
-The "Map data" list names Natural Earth for borders and coasts and every elevation source whose area
+The "Map data" list names Natural Earth for borders, coasts and lakes and every elevation source whose area
 overlaps the story's extent, each with the credit its licence asks for.
 
 ### Markers

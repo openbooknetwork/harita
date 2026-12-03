@@ -15,7 +15,7 @@ import { coverage, packZones } from './coverage.mjs';
 import { terrainPlan, tileKeys, tileKey, cutTiles, openZoom } from './terrain.mjs';
 import { isBattle, isZone } from './folders.mjs';
 import { boxesMeet } from './util.mjs';
-import { world } from './world.mjs';
+import { world, withoutLakes } from './world.mjs';
 import { zonePairs, describePair } from './zones.mjs';
 
 const PKG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,7 +32,7 @@ const idOf = name => name.replace(/^\d+-/, '');
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 const LAND_SLOTS = 8;
 // the code and libraries the cleaned zones come from, part of each story's zone cache key
-const GEOMETRY_CODE = (() => { const crypto = require('crypto'); return crypto.createHash('sha256').update(['engine.mjs', 'coverage.mjs', 'world.mjs'].map(f => fs.readFileSync(path.join(PKG, 'src', f), 'utf8')).concat(['@turf/turf', 'world-atlas', 'topojson-server', 'topojson-client'].map(m => require(m + '/package.json').version)).join('\n')).digest('hex'); })();
+const GEOMETRY_CODE = (() => { const crypto = require('crypto'); return crypto.createHash('sha256').update(['engine.mjs', 'coverage.mjs', 'world.mjs', 'lakes-10m.json'].map(f => fs.readFileSync(path.join(PKG, 'src', f), 'utf8')).concat(['@turf/turf', 'world-atlas', 'topojson-server', 'topojson-client'].map(m => require(m + '/package.json').version)).join('\n')).digest('hex'); })();
 // Marker icons come from Lucide; the names the first stories used before map onto it
 const LEGACY_ICONS = { congress: 'users', scroll: 'scroll-text', building: 'landmark' };
 
@@ -370,8 +370,9 @@ function bundle(content, ctx) {
   const clipBox = [Math.max(-180, ew - margin), Math.max(-90, es - margin), Math.min(180, ee + margin), Math.min(90, en + margin)];
   // bboxClip leaves an empty polygon for every piece outside the box, which the geometry library refuses
   const clip = f => { const g = turf.bboxClip(f, clipBox).geometry, polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).filter(p => p.length && p[0].length >= 4); return polys.length === 1 ? turf.polygon(polys[0]).geometry : turf.multiPolygon(polys).geometry; };
+  // the large lakes are cut out after the clip, so the map draws them as water and the zones' land clip leaves them out
   const countries = world().filter(f => M.countries.includes(f.properties.name))
-    .map(f => ({ type: 'Feature', id: f.id, properties: { name: f.properties.name }, geometry: clip(f) }));
+    .map(f => ({ type: 'Feature', id: f.id, properties: { name: f.properties.name }, geometry: withoutLakes(clip(f)) }));
   for (const n of M.countries) if (!countries.find(f => f.properties.name === n)) fail(where, `country "${n}" not in Natural Earth`);
   for (const f of countries) if (!f.geometry.coordinates.length) fail(where, `country "${f.properties.name}" lies outside the extent`);
   const landParts = M.land.map(n => countries.find(f => f.properties.name === n) || fail(where, `land "${n}" is not in countries`));

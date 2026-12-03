@@ -7,7 +7,7 @@ import { createRequire } from 'module';
 import { fileURLToPath, pathToFileURL } from 'url';
 import * as turf from '@turf/turf';
 import { check, Zone, SharedZone, Story, Apart, liftStory } from './schema.mjs';
-import { world } from './world.mjs';
+import { world, withoutLakes } from './world.mjs';
 import { libraryItems, storyFolders, isZone } from './folders.mjs';
 import { catalogueText, flatten } from '@openbooknetwork/kitap';
 import { hash as sha, idOf, boxesMeet } from './util.mjs';
@@ -17,9 +17,9 @@ const require = createRequire(import.meta.url);
 // the zones report is a local file, so it loads the MapLibre harita installed, without the .js or .css
 const MAPLIBRE = pathToFileURL(require.resolve('maplibre-gl')).href.replace(/\.js$/, '');
 // Part of each land cut's cache key, and a fixed word: the engine's code and its version are no part of the key, so
-// a release never empties the cache. It is the key 0.12.3 used, kept so the cuts saved under it still hold. Change
-// the word by hand, and only when the cut itself is made another way.
-const LAND_CODE = '2d645f3d82ead01f982e550d8e3c733b686380f95bf27874caa35ef82b6b1342';
+// a release never empties the cache. Change the word by hand, and only when the cut itself is made another way: it
+// changed last when the cut began to leave out the large lakes.
+const LAND_CODE = 'lakes-10m-100km2';
 const english = v => typeof v === 'object' && v !== null ? v.en ?? Object.values(v)[0] : v;
 
 const readJson = (root, file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { throw new Error(`${path.relative(root, file)}: ${e.message}`); } };
@@ -86,7 +86,8 @@ function landOf(zone) {
     const g = turf.bboxClip(c.f, [w - 0.1, s - 0.1, e + 0.1, n + 0.1]).geometry;
     const parts = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).filter(p => p[0]?.length >= 4).map(p => p.filter(r => r.length >= 4));
     if (!parts.length) continue;
-    const cut = turf.intersect(turf.featureCollection([feat, turf.multiPolygon(parts)]));
+    const piece = withoutLakes(turf.multiPolygon(parts).geometry);
+    const cut = piece && turf.intersect(turf.featureCollection([feat, turf.feature(piece)]));
     if (cut) polys.push(...(cut.geometry.type === 'Polygon' ? [cut.geometry.coordinates] : cut.geometry.coordinates));
   }
   // countries do not overlap, so their pieces together are the land without a union, at about 500 m of detail
@@ -215,7 +216,8 @@ function reviewPage(pairs) {
     // the countries around the pair, without the empty parts a clip leaves, which the map refuses
     const land = countries.filter(c => boxesMeet(turf.bbox(c), around)).map(c => {
       const g = turf.bboxClip(c, around).geometry, polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).filter(p => p[0]?.length >= 4).map(p => p.filter(r => r.length >= 4));
-      return polys.length ? turf.multiPolygon(polys) : null;
+      const g2 = polys.length ? withoutLakes(turf.multiPolygon(polys).geometry) : null;
+      return g2 ? turf.feature(g2) : null;
     }).filter(Boolean);
     return { title: describePair(p), a: label(p.a), b: label(p.b), names: [p.a.name, p.b.name], overlap: p.overlap, exact: p.exact, gap: p.gap, box, why: p.why ?? null,
       drawn: [p.a.geometry, p.b.geometry], cut: [p.a.land, p.b.land], land: turf.featureCollection(land) };

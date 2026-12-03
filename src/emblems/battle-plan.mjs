@@ -28,7 +28,7 @@
 // `side` is a family of the story, or of the battle on a battle's page, `neutral` for a grey, or a hex colour.
 // Arrows curve through their points, dashed is a retreat and fire is shooting, drawn as three thin arrows. A later
 // arrow draws over an earlier one. Any unit, arrow, work or water can carry a `name`, shown when the reader points at
-// it. Pieces with the same name highlight together. `id` sets the catalogue key, else it comes from the English name.
+// it. Pieces with the same name highlight together; the others fade, unless the named piece is water. `id` sets the catalogue key, else it comes from the English name.
 // harita checks the parameters against BattlePlan in src/schema.mjs before drawing.
 import { buffer, polygon } from '@turf/turf';
 
@@ -54,7 +54,8 @@ export default function battlePlan(spec, { families = {} } = {}) {
   // the build gives land the tint of its country
   for (const l of land) add([l.area.map(toM)], { land: true });
   // a `water` family colours water per theme, for stories and battles whose sides are blue
-  const wet = families.water ? { family: 'water', color: families.water.color } : { color: WATER };
+  // water is ground, not a side: pointing at it outlines it and dims no unit
+  const wet = { ...(families.water ? { family: 'water', color: families.water.color } : { color: WATER }), terrain: true };
   for (const w of water) {
     if (w.area) add([w.area.map(toM)], { ...wet, ...label(w) });
     else add([ribbon(smooth(w.path.map(toM)), w.width ?? 80, w.width ?? 80)], { ...wet, ...label(w) });

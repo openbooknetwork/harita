@@ -364,8 +364,10 @@ function emblemFill(){
 const emblemOpacity = id => { const shown = ['case', ['has', 'casing'], 1, 0.92];
   return ['case', ['to-boolean', ['get', 'hit']], 0, ['has', 'tint'], 1, id == null ? shown : ['case', ['==', ['get', 'id'], id], shown, 0.3]]; };
 const emblemOutline = id => ['all', ['==', ['get', 'id'], id ?? ''], ['!', ['to-boolean', ['get', 'hit']]], ['!', ['has', 'casing']]];
+// pointing at water outlines it and fades nothing: water is ground, not a side
 function emblemLook(id){
-  ML.map.setPaintProperty('emblem', 'fill-opacity', emblemOpacity(id));
+  const terrain = id != null && (here().emblem?.features ?? []).some(f => f.properties.id === id && f.properties.terrain);
+  ML.map.setPaintProperty('emblem', 'fill-opacity', emblemOpacity(terrain ? null : id));
   ML.map.setFilter('emblem-hl', emblemOutline(id));
 }
 // zone looks: off the page, on it, highlighted, or faded behind a highlighted neighbour
