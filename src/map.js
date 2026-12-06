@@ -1,6 +1,8 @@
 // The map engine's client: everything inside the stage. kitap's shell mounts it with a host that carries the bundle,
 // the stage's elements, the current page and language, and the shell's helpers. The map's own bundle sits under
-// B.harita and a page's map fields under page.harita; here H and M(page) read them.
+// B.harita and a page's map fields under page.harita; here H and M(page) read them. The borders, the land, the zone
+// outlines and the labels are the story's base part, which arrives after the page has loaded: host.part('base')
+// says when, and nothing reads them before the map is ready.
 window.KITAP_ENGINE = function (host) {
 const { B, el, L, T, css, colorVar, esc, $, pref, savePref, reduced, canHover, phone } = host;
 const H = B.harita, ICONS = B.icons;
@@ -71,12 +73,16 @@ const patternCss = family => {
 const DUR = reduced ? 0 : 1400;
 
 // ---------- shared helpers ----------
-const countries = topojson.feature(H.topo, H.topo.objects.countries);
+// the borders and the zone outlines come with the base part, see baseReady
+let countries = null, ZONE_SHAPES = null;
+function baseReady(){
+  countries = topojson.feature(H.topo, H.topo.objects.countries);
+  ZONE_SHAPES = Object.fromEntries(H.zoneShapes.objects.zones.geometries.map(g => [g.id, g]));
+}
 // the theme's land tints, picked per country by the tint index the build assigned
 const landFill = () => { const tints = [...Array(8)].map((_, i) => css(`--land-${i}`).trim()); return ['match', ['get', 'tint'], ...tints.flatMap((c, i) => [i, c]), tints[0]]; };
 // zone outlines come from one topology, decoded the first time a page shows the zone; a zone smaller than a pixel
 // on every page that shows it has no outline in it
-const ZONE_SHAPES = Object.fromEntries(H.zoneShapes.objects.zones.geometries.map(g => [g.id, g]));
 const ZONE_FEATURES = new Map();
 function zoneFeature(id){
   if (!ZONE_FEATURES.has(id)) {
@@ -282,7 +288,9 @@ function mapInit(){
   m.on('mouseout', () => { if (canHover.matches) clearHighlight(); });
   m.on('click', e => { if (ML.ready && !onOverlay(e) && CL.tap) { CL.tap = null; placeClashes(true); } });
   m.on('click', e => { if (canHover.matches || !ML.ready || onOverlay(e)) return; const h = hitAt(e.point); h ? setHighlight(h.kind, h.id, null) : clearHighlight(); });
-  m.on('load', () => {
+  // the map's layers wait for the map and for the base part, whichever comes last
+  Promise.all([new Promise(done => m.on('load', done)), host.part('base')]).then(() => {
+    baseReady();
     m.setPaintProperty('bg', 'background-color', css('--sea')); // the theme may have changed while the map loaded
     m.addSource('countries', { type:'geojson', data: countries });
     m.addSource('land', { type:'geojson', data: H.land });

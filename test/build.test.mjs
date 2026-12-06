@@ -8,7 +8,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { PNG } from 'pngjs';
 import * as turf from '@turf/turf';
-import { build, check, i18n, image, patterns, rehash, schema, zones, describe, flat } from './_kitap.mjs';
+import { build, check, i18n, image, patterns, rehash, schema, zones, describe, flat, storyBundle, storyParts } from './_kitap.mjs';
 import { cut, terrainPlan, BASE_ZOOM } from '../src/terrain.mjs';
 import * as tc from 'topojson-client';
 
@@ -31,7 +31,7 @@ const CACHE = fs.mkdtempSync(path.join(os.tmpdir(), 'harita-cache-'));
 let fetched = 0;
 const elevation = async () => { fetched++; return TILE; };
 const make = (root, opts = {}) => build({ root, log: quiet, cache: CACHE, elevation, localAssets: true, ...opts });
-const bundleOf = (root, id = 'settlement-of-iceland') => { const js = fs.readFileSync(path.join(root, 'dist', id, 'story.js'), 'utf8'); return flat(JSON.parse(js.slice('const BUNDLE = '.length, js.lastIndexOf(';')))); };
+const bundleOf = (root, id = 'settlement-of-iceland') => flat(storyBundle(path.join(root, 'dist', id)));
 // a zone's outline, decoded from the story's zone topology
 const zoneGeometry = (B, id) => tc.feature(B.zoneShapes, B.zoneShapes.objects.zones.geometries.find(g => g.id === id)).geometry;
 const append = (root, file, text) => fs.appendFileSync(path.join(root, file), '\n' + text + '\n');
@@ -63,8 +63,12 @@ test('build writes the site index and one page per story', async () => {
   const r = await make(root, { log: l => lines.push(l) });
   assert.equal(r.dist, path.join(root, 'dist'));
   assert.deepEqual(r.stories.map(s => [s.id, s.pages]), [['settlement-of-iceland', 5]]);
-  const page = fs.readFileSync(path.join(root, 'dist/settlement-of-iceland/story.js'), 'utf8');
-  assert.ok(page.startsWith('const BUNDLE = {"id":"settlement-of-iceland"'));
+  // the story's bundle in its files: the core, and the borders in the base part the map asks for
+  const { build: id, core, parts } = storyParts(path.join(root, 'dist/settlement-of-iceland')), folder = path.join(root, 'dist/settlement-of-iceland', id);
+  assert.ok(fs.readFileSync(path.join(folder, 'core.js'), 'utf8').startsWith('const BUNDLE=JSON.parse(\'{"id":"settlement-of-iceland"'));
+  assert.deepEqual(Object.keys(parts.base.harita).sort(), ['labels', 'land', 'topo', 'zoneShapes'].filter(k => k !== 'labels' || parts.base.harita.labels));
+  for (const k of ['topo', 'land', 'zoneShapes', 'labels']) assert.ok(!(k in core.harita), `${k} is out of the core`);
+  const page = JSON.stringify(storyBundle(path.join(root, 'dist/settlement-of-iceland')));
   assert.ok(page.includes('Þingvellir'));
   assert.match(fs.readFileSync(path.join(root, 'dist/settlement-of-iceland/en/landnam/index.html'), 'utf8'), /--land-0:#[0-9a-f]{6};--land-1:#[0-9a-f]{6};/);
   assert.ok(page.includes('"name":"Iceland","tint":0'));
@@ -909,7 +913,7 @@ test('a --local-assets build copies each original to dist/assets/<key>, which th
   assert.deepEqual([B.images[own].src, B.images[own].thumb, B.images[plain].src], [`../assets/${ownKey}`, `../assets/${ownKey}`, `../assets/${plainKey}`]);
   assert.deepEqual(B.battles['althing-1012'].images, [plain]);
   for (const key of [ownKey, plainKey]) assert.ok(fs.existsSync(path.join(root, 'dist/assets', key)), key);
-  assert.ok(B.pages[3].html.en.includes(`<img src="../assets/${plainKey}"`) && B.pages[3].html.en.includes(`data-img="${plain}"`));
+  assert.ok(B.pages[3].html.en.includes(`<img loading="lazy" src="../assets/${plainKey}"`) && B.pages[3].html.en.includes(`data-img="${plain}"`));
   const md = read(root, 'settlement-of-iceland/en.md');
   assert.ok(md.includes(`![The story picture](${site}assets/${ownKey})`) && md.includes(`![The battle picture](${site}assets/${plainKey})`));
   assert.ok(read(root, 'settlement-of-iceland/en/althing-1012-assembly/index.html').includes(`<meta property="og:image" content="${site}assets/${plainKey}">`));
@@ -1149,9 +1153,12 @@ test('a built site loads its scripts, fonts and map styles from itself', async (
   }
   const page = read(root, 'settlement-of-iceland/en/landnam/index.html');
   for (const lib of ['maplibre-gl', 'topojson-client', 'turf']) {
-    const src = page.match(new RegExp(`<script src="\\.\\./(vendor/${lib}@[^"]+)"`))?.[1];
+    // the map's libraries are no tags of the page: kitap.js adds them, and the map's own script last, once the page has loaded
+    const src = page.match(new RegExp(`const KITAP_LATE = \\[[^\\]]*\\{"src":"\\.\\./(vendor/${lib}@[^"]+)"\\}`))?.[1];
     assert.ok(src && fs.existsSync(path.join(dist, src)), lib);
   }
+  assert.match(page, /const KITAP_LATE = \[[^\]]*\{"src":"\.\.\/harita\.js\?v=[0-9a-f]{10}","module":false\}\];/);
+  assert.ok(!/<script[^>]* src="\.\.\/(vendor|harita\.js)/.test(page) && !/<script src=/.test(page), 'no script holds up the page, and the map waits for it');
   const css = read(root, 'vendor/fonts.css');
   assert.deepEqual([...new Set([...css.matchAll(/font-family: '([^']+)'/g)].map(m => m[1]))], ['Fraunces', 'Public Sans']);
   for (const [, file] of css.matchAll(/url\(([^)]+)\)/g)) assert.ok(fs.existsSync(path.join(dist, 'vendor', file)), file);

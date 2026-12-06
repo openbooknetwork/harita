@@ -5,7 +5,7 @@ import crypto from 'crypto';
 import { resolve, site } from './_kitap.mjs';
 
 const FILES = { 'index.html': 'text/html; charset=utf-8', 'en/index.html': 'text/html; charset=utf-8', 'saga/index.html': 'text/html; charset=utf-8', 'saga/en/index.html': 'text/html; charset=utf-8',
-  'saga/en/landnam/index.html': 'text/html; charset=utf-8', 'harita.js': 'text/javascript; charset=utf-8', 'saga/story.js': 'text/javascript; charset=utf-8', '404.html': 'text/html; charset=utf-8',
+  'saga/en/landnam/index.html': 'text/html; charset=utf-8', 'harita.js': 'text/javascript; charset=utf-8', 'saga/0a1b2c3d4e/core.js': 'text/javascript; charset=utf-8', 'saga/0a1b2c3d4e/chunk/000.en.js': 'text/javascript; charset=utf-8', '404.html': 'text/html; charset=utf-8',
   'robots.txt': 'text/plain; charset=utf-8', 'redirects.json': 'application/json' };
 const REDIRECTS = { '/images/farm-1a2b3c.jpg': 'https://assets.example.org/images/0/farm-1a2b3c.jpg', '/saga/images/farm-1a2b3c.jpg': 'https://assets.example.org/images/0/farm-1a2b3c.jpg' };
 const bodyOf = key => key === 'redirects.json' ? JSON.stringify(REDIRECTS) : key === '404.html' ? 'There is no page at this address.' : `the file ${key}`;
@@ -42,8 +42,12 @@ test("the Worker sends the object's type and ETag with ten minutes of cache, 304
   assert.deepEqual(b.reads, ['saga/en/landnam/index.html'], 'a page costs one read');
   const same = await at('/saga/en/landnam/', { headers: { 'if-none-match': page.headers.get('etag') } });
   assert.deepEqual([same.status, same.headers.get('etag'), await same.text()], [304, page.headers.get('etag'), '']);
-  const script = await at('/saga/story.js');
-  assert.equal(script.headers.get('content-type'), 'text/javascript; charset=utf-8');
+  // a story's bundle files sit in a folder named by their hash, so a browser keeps them for good
+  for (const f of ['core.js', 'chunk/000.en.js']) {
+    const script = await at(`/saga/0a1b2c3d4e/${f}`);
+    assert.equal(script.headers.get('content-type'), 'text/javascript; charset=utf-8');
+    assert.equal(script.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+  }
   const head = await at('/harita.js', { method: 'HEAD' });
   assert.deepEqual([head.status, await head.text(), head.headers.get('content-type')], [200, '', 'text/javascript; charset=utf-8']);
   const moved = await at('/saga/en?step=2');

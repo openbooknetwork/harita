@@ -23,3 +23,17 @@ export { webpSizes } from '@openbooknetwork/kitap/src/upload.mjs';
 export { site } from '@openbooknetwork/kitap/src/worker.mjs';
 // a story's bundle with the map's fields beside the book's, as the tests read it
 export const flat = B => ({ ...B, ...B.harita, pages: B.pages.map(p => ({ ...p, ...p.harita })) });
+
+// A story's bundle as its files make it together: the core its page names, with every part of its folder merged in.
+// dir is the story's folder in dist/ or in a listing of the pages bucket. readFile and list read that folder.
+import fs from 'fs';
+import path from 'path';
+import { joinBundle } from '@openbooknetwork/kitap/src/split.mjs';
+const runPart = (text, parts) => new Function('KITAP_PART', `${text}; return typeof BUNDLE === 'undefined' ? null : BUNDLE;`)((name, data) => { parts[name] = data; });
+export function storyParts(dir) {
+  const build = fs.readFileSync(path.join(dir, 'index.html'), 'utf8').match(/src="([0-9a-f]{10})\/core\.js"/)[1], folder = path.join(dir, build), parts = {};
+  const core = runPart(fs.readFileSync(path.join(folder, 'core.js'), 'utf8'), parts);
+  for (const f of fs.readdirSync(folder, { recursive: true }).filter(f => f.endsWith('.js') && f !== 'core.js')) runPart(fs.readFileSync(path.join(folder, f), 'utf8'), parts);
+  return { build, core, parts };
+}
+export const storyBundle = dir => { const { core, parts } = storyParts(dir); return joinBundle(core, Object.values(parts)); };

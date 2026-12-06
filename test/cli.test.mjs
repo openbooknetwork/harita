@@ -41,7 +41,7 @@ test('build in the example exits 0 and writes dist/', async () => {
   await build({ root, log: () => {}, elevation: async () => tile, localAssets: true });
   const r = run(root, 'build', '--local-assets');
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /wrote dist\/settlement-of-iceland\/ \(story\.js/);
+  assert.match(r.stdout, /wrote dist\/settlement-of-iceland\/ \(\d+ bundle files in [0-9a-f]{10}\//);
   assert.ok(fs.existsSync(path.join(root, 'dist/index.html')));
   assert.equal(run(root, 'patterns').status, 0);
 });

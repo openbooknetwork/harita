@@ -52,7 +52,8 @@ content/**/images/**/image.*
 ```
 
 `npm run build` writes `dist/`: the main page listing the stories, each story's pages under `dist/<story>/`, the
-story data in `dist/<story>/story.js` and the script all story pages share in `dist/harita.js`. `dist/vendor/` holds
+story data in files under `dist/<story>/<hash>/` (a core, a file per language, the pages in chunks of three, and the
+map's own data) and the script all story pages share in `dist/harita.js`. `dist/vendor/` holds
 MapLibre, Turf, topojson-client and the Fraunces and Public Sans fonts, copied from harita's packages, so a page
 loads nothing from another host. A story folder cannot be named
 `vendor` or `assets`. The pages load images and elevation tiles from the asset store, so `dist/` holds no image or

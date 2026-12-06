@@ -363,6 +363,8 @@ function countryName(f, lang) {
 }
 
 // --- the map bundle: borders, land, labels, the cleaned zones and the terrain plan ---
+// the keys of the bundle that go to the story's base part, which the map asks for as host.part('base')
+export const DEFERRED = ['topo', 'land', 'zoneShapes', 'labels'];
 function bundle(content, ctx) {
   const E = content.state, M = E.map, { pages, langs, T } = content, { log, fail, where, cache, hash, readCache, writeCache } = ctx;
   // borders are cut to the extent plus a margin, so a country with a long coastline elsewhere stays out of the bundle
@@ -450,7 +452,9 @@ function bundle(content, ctx) {
     zones: Object.fromEntries(Object.values(zones).map(z => [z.id, { family: z.family, name: z.name, area: Math.round(km2(z.feature)) }])),
     zoneShapes: packZones(shapes, zoneZoom), routes: E.routes, markers: E.markers, battles: E.battles, tally: E.tally,
   };
-  return { data, families: E.families, credits: ctx.objects.own.plan.credits, warnings };
+  // what the map alone reads, and the heaviest of the bundle: the page's text does not wait for it. The labels are
+  // here since each holds every language beside its rank, so the book's split by language leaves them whole.
+  return { data, deferred: DEFERRED, families: E.families, credits: ctx.objects.own.plan.credits, warnings };
 }
 
 // the story's elevation tiles: the extent to the base zoom, and each page's area at the zooms it opens at
@@ -502,7 +506,8 @@ export default {
   dir: PKG,
   schemas: { story: StoryMap, page: PageMap },
   ui: new URL('./i18n/', import.meta.url),
-  client: { script: new URL('./map.js', import.meta.url), styles: new URL('./map.css', import.meta.url),
+  // late: the map's libraries and its script load once the page has, so the text never waits for the map
+  client: { late: true, script: new URL('./map.js', import.meta.url), styles: new URL('./map.css', import.meta.url),
     libraries: [['maplibre-gl', 'dist/maplibre-gl.js'], ['topojson-client', 'dist/topojson-client.min.js'], ['@turf/turf', 'turf.min.js']] },
   read: { story: readStory, folder: (dir, s, ctx) => ctx.state.defineIn(dir, s), include, prepare, page: readPage, finish },
   bundle, objects, make, site,

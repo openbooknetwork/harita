@@ -12,7 +12,7 @@ import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import sharp from 'sharp';
 import { PNG } from 'pngjs';
-import { build, check, deploy, i18n, image, rehash, upload, storyAssets, storeReader, webpSizes, flat } from './_kitap.mjs';
+import { build, check, deploy, i18n, image, rehash, upload, storyAssets, storeReader, webpSizes, flat, storyBundle, storyParts } from './_kitap.mjs';
 
 const EXAMPLE = fileURLToPath(new URL('../example/', import.meta.url));
 const STORY = 'content/settlement-of-iceland';
@@ -63,7 +63,7 @@ const reset = () => { server.objects.clear(); server.site.clear(); server.files.
 const edit = (root, file, from, to) => fs.writeFileSync(path.join(root, file), fs.readFileSync(path.join(root, file), 'utf8').replace(from, to));
 const append = (root, file, text) => fs.appendFileSync(path.join(root, file), '\n' + text + '\n');
 const read = (root, f) => fs.readFileSync(path.join(root, 'dist', f), 'utf8');
-const bundleOf = root => { const js = read(root, 'settlement-of-iceland/story.js'); return flat(JSON.parse(js.slice('const BUNDLE = '.length, js.lastIndexOf(';')))); };
+const bundleOf = root => flat(storyBundle(path.join(root, 'dist/settlement-of-iceland')));
 // a copy of the example with the store in site.yaml
 function project({ url = null } = {}) {
   reset();
@@ -99,7 +99,7 @@ test('a build links each use to its object in the store, and dist/ holds no obje
   assert.equal(B.terrain.tiles, `${BASE}/pub/terrain/v1/{z}/{x}/{y}.png`);
   assert.ok(read(root, 'settlement-of-iceland/en.md').includes(`![The farm](${orig})`));
   const step = read(root, 'settlement-of-iceland/en/landnam/index.html');
-  assert.ok(step.includes(`<meta property="og:image" content="${orig}">`) && step.includes(`<img src="${large}"`));
+  assert.ok(step.includes(`<meta property="og:image" content="${orig}">`) && step.includes(`<img loading="lazy" src="${large}"`));
   // the main page card shows the 1280 px size, and og:image the original
   const index = read(root, 'index.html');
   assert.ok(index.includes(`<img src="${large}" alt="">`) && index.includes(`<meta property="og:image" content="${orig}">`));
@@ -364,7 +364,8 @@ test('harita deploy puts dist/ in the pages bucket, scripts first, skips what ma
   assert.deepEqual([...server.site.keys()].sort(), [...files, 'kitap-build.json'].sort());
   assert.deepEqual(first.uploaded.slice().sort(), files);
   assert.equal(server.site.get('index.html').type, 'text/html; charset=utf-8');
-  assert.equal(server.site.get('settlement-of-iceland/story.js').type, 'text/javascript; charset=utf-8');
+  const folder = `settlement-of-iceland/${storyParts(path.join(root, 'dist/settlement-of-iceland')).build}`;
+  for (const f of ['core.js', 'base.js', 'lang/en.js', 'chunk/000.js', 'chunk/000.en.js']) assert.equal(server.site.get(`${folder}/${f}`).type, 'text/javascript; charset=utf-8', f);
   assert.equal(server.site.get('redirects.json').type, 'application/json');
   assert.ok([...server.site.values()].every(o => o.cache === 'public, max-age=600'));
   const order = sitePuts(), lastScript = order.findLastIndex(k => /\.js$/.test(k)), firstPage = order.findIndex(k => k.endsWith('.html'));
