@@ -100,9 +100,9 @@ test('a build links each use to its object in the store, and dist/ holds no obje
   assert.ok(read(root, 'settlement-of-iceland/en.md').includes(`![The farm](${orig})`));
   const step = read(root, 'settlement-of-iceland/en/landnam/index.html');
   assert.ok(step.includes(`<meta property="og:image" content="${orig}">`) && step.includes(`<img loading="lazy" src="${large}"`));
-  // the main page card shows the 1280 px size, and og:image the original
+  // the main page shows the 1280 px size beside the list, from its data, and og:image names the original
   const index = read(root, 'index.html');
-  assert.ok(index.includes(`<img src="${large}" alt="">`) && index.includes(`<meta property="og:image" content="${orig}">`));
+  assert.ok(index.includes(`"cover":${JSON.stringify(large)}`) && index.includes(`<meta property="og:image" content="${orig}">`));
   // social sites read no SVG, so a page whose first image is an SVG shares its 1280 px WebP
   fs.writeFileSync(path.join(root, STORY, 'pages/020-althing/text/en.md'), `@image ${plan.id}\n`);
   await make(root);

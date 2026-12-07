@@ -568,15 +568,17 @@ const read = (root, file) => fs.readFileSync(path.join(root, 'dist', file), 'utf
 // the dist/ file a URL of the example site names
 const fileFor = url => url.replace('https://example.org/atlas/', '').replace(/\/$/, '/index.html');
 
-test('every page gets a URL per language: main pages, story overviews and steps', async () => {
+test('every page gets a URL per language: main pages and steps, and a story opens on its first step', async () => {
   const root = trilingual();
   await make(root);
   const story = 'settlement-of-iceland', steps = ['landnam', 'althing', 'kristnitaka', 'althing-1012-assembly', 'althing-1012-fight'];
   for (const l of ['en', 'tr', 'de']) assert.ok(fs.existsSync(path.join(root, 'dist', l, 'index.html')), `main page ${l}`);
   for (const l of ['en', 'tr']) {
-    const overview = read(root, `${story}/${l}/index.html`);
+    // the language's own address holds the first step, with no page before it to start from
+    const opening = read(root, `${story}/${l}/index.html`);
+    assert.ok(opening.includes(`const ROUTE = {"lang":"${l}","page":"${steps[0]}"};`) && !opening.includes('class="start"'));
     for (const s of steps) {
-      assert.ok(overview.includes(`href="${l}/${s}/"`), `${l} overview links to ${s}`);
+      assert.ok(opening.includes(`href="${l}/${s}/"`), `${l} opening page links to ${s}`);
       const page = read(root, `${story}/${l}/${s}/index.html`);
       assert.ok(page.includes(`<html lang="${l}" dir="ltr">`) && page.includes('<base href="../../">'));
       assert.ok(page.includes(`const ROUTE = {"lang":"${l}","page":"${s}"};`));
@@ -612,11 +614,11 @@ test('with a site URL each page names itself, its language versions and a short 
   const ld = JSON.parse(page.match(/<script type="application\/ld\+json">(.*?)<\/script>/)[1]);
   assert.deepEqual(ld.map(x => x['@type']), ['BreadcrumbList', 'Article']);
   assert.equal(ld[1].inLanguage, 'tr');
-  // one URL per site language, then (overview + steps) per story language
+  // one URL per site language, then the steps per story language: a story's own address is its first step's
   const locs = xml => [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
   const index = locs(read(root, 'sitemap.xml'));
   const urls = index.flatMap(u => locs(read(root, u.replace('https://example.org/atlas/', ''))));
-  assert.equal(urls.length, 3 + (1 + 5) * 2);
+  assert.equal(urls.length, 3 + 5 * 2);
   for (const u of urls) assert.ok(fs.existsSync(path.join(root, 'dist', fileFor(u))), u);
   const llms = read(root, 'llms.txt');
   assert.ok(llms.startsWith('# Example histories\n'));
@@ -1005,7 +1007,6 @@ test("a story's cover can name an image, and the image ships once", async () => 
   append(root, 'site.yaml', 'url: https://example.org/atlas');
   const r = await make(root), key = originalKey(root, id);
   assert.equal(r.stories[0].cover, `assets/${key}`);
-  assert.ok(read(root, 'index.html').includes(`<div class="cover"><picture><img src="assets/${key}" alt=""></picture></div>`));
   assert.ok(fs.existsSync(path.join(root, 'dist/assets', key)) && !fs.existsSync(path.join(root, 'dist/settlement-of-iceland/cover.svg')));
   for (const f of ['settlement-of-iceland/en/index.html', 'index.html']) assert.ok(read(root, f).includes(`<meta property="og:image" content="https://example.org/atlas/assets/${key}">`), f);
   edit(root, `${STORY}/story.yaml`, `cover: ${id}`, 'cover: nowhere-a1b2c3');

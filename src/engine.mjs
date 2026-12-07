@@ -501,6 +501,9 @@ function site({ root, cache, strict, log, stories, fail }) {
   if (strict && copies.length) fail('content/', `zones that copy another one: ${copies.map(c => `${describePair(c)}: ${fix(c)}`).join('. ')}`);
 }
 
+// world-atlas: Natural Earth's land at 1:110m, the outline of the main page's globe
+const WORLD = (() => { const dir = path.dirname(createRequire(import.meta.url).resolve('world-atlas/package.json')); return { dir, version: JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version }; })();
+
 export default {
   id: 'harita',
   dir: PKG,
@@ -510,6 +513,12 @@ export default {
   client: { late: true, script: new URL('./map.js', import.meta.url), styles: new URL('./map.css', import.meta.url),
     libraries: [['maplibre-gl', 'dist/maplibre-gl.js'], ['topojson-client', 'dist/topojson-client.min.js'], ['@turf/turf', 'turf.min.js']] },
   read: { story: readStory, folder: (dir, s, ctx) => ctx.state.defineIn(dir, s), include, prepare, page: readPage, finish },
+  // the main page's globe: it turns to the middle of the map of the story in hand, and drops a pin there
+  home: { script: new URL('./globe.js', import.meta.url), libraries: ['maplibre-gl', 'topojson-client'],
+    place: story => Array.isArray(story?.extent) && story.extent.length === 4 ? { center: [(story.extent[0] + story.extent[2]) / 2, (story.extent[1] + story.extent[3]) / 2].map(n => Math.round(n * 100) / 100) } : null,
+    config: () => ({ land: `vendor/world-atlas@${WORLD.version}/land-110m.json` }) },
+  // the outline of the world's land the globe draws, beside the libraries in dist/vendor/
+  vendor: out => { const to = path.join(out, `world-atlas@${WORLD.version}`); fs.mkdirSync(to, { recursive: true }); for (const f of ['land-110m.json', 'LICENSE']) fs.copyFileSync(path.join(WORLD.dir, f), path.join(to, f)); },
   bundle, objects, make, site,
   describeObjects: keys => `${keys.length} elevation tile${keys.length === 1 ? '' : 's'}`,
 };
