@@ -3,6 +3,7 @@ import engine from './engine.mjs';
 export default engine;
 export { patterns } from './palette.mjs';
 export { zones } from './zones.mjs';
+export { zoneOverlaps } from './overlaps.mjs';
 export { coast } from './plans.mjs';
 export * as schema from './schema.mjs';
 // the book's image commands, for scripts that imported them from here

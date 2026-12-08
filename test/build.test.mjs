@@ -318,6 +318,27 @@ test('four zones of two families meeting at a point leave no gap and do not over
   assert.ok(await covers(geoms, [x, y]), 'the junction itself is uncovered');
 });
 
+test('harita check finds the zones of two families that overlap on a page, as the build does', async () => {
+  const { zoneOverlaps } = await import('../src/overlaps.mjs');
+  const root = copy(), story = path.basename(STORY), [x, y] = [-18.5, 64.9];
+  assert.deepEqual(zoneOverlaps({ root, story }), [], 'the example overlaps nowhere');
+  // two families of one priority: neither cuts the other, so what they share stays in both
+  edit(root, `${STORY}/story.yaml`, 'families:\n', 'families:\n  held: { priority: 0, color: "#c62828" }\n');
+  const box = (w, s, e, n) => [[w, s], [e, s], [e, n], [w, n], [w, s]];
+  const dir = path.join(root, STORY, 'shared/zones');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [id, family, ring] of [['west', 'settled', box(x - 0.6, y - 0.25, x + 0.2, y + 0.25)], ['east', 'held', box(x - 0.2, y - 0.25, x + 0.6, y + 0.25)]])
+    fs.writeFileSync(path.join(dir, id + '.geojson'), JSON.stringify({ type: 'Feature', properties: { id, family, name: id }, geometry: { type: 'Polygon', coordinates: [ring] } }));
+  edit(root, `${STORY}/pages/030-kristnitaka/page.yaml`, 'zones: [island]', 'zones: [west, east]');
+  assert.deepEqual(check({ root, story, log: quiet }), [], "the book's check alone does not see it");
+  const found = zoneOverlaps({ root, story });
+  assert.equal(found.length, 1);
+  assert.match(found[0], /zones "east" and "west" overlap by [\d.]+ km2/);
+  await assert.rejects(make(root), /overlap by/);
+  // the check keeps no shapes of zones that overlap, so it finds them again
+  assert.equal(zoneOverlaps({ root, story }).length, 1);
+});
+
 test('a battle page has no camera of its own, the story carries the default one, and camera: false asks to go', async () => {
   const root = copy(), pages = `${STORY}/pages`;
   skirmish(root);

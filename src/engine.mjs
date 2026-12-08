@@ -70,7 +70,8 @@ function emblemFor(root, spec, where, { families, fam = f => f, T, pid, fail }) 
 
 // Zones as drawn into the shapes the map shows: trimmed, rounded, clipped to land, checked for overlaps between
 // families that share a page. Returns { id: Feature } and the lines it logged.
-function cleanZones({ ordered, prio, together, smoothing, where, log, fail }) {
+// clash(line) takes each overlap in place of fail, so a check lists them all.
+function cleanZones({ ordered, prio, together, smoothing, where, log, fail, clash = null }) {
   const shapes = coverage({ zones: ordered, prio, together, smoothing, fail, where, intersect, difference });
   const lines = [], say = l => { lines.push(l); log(l); };
   const box = Object.fromEntries(ordered.map(z => [z.id, turf.bbox(shapes[z.id])]));
@@ -78,7 +79,7 @@ function cleanZones({ ordered, prio, together, smoothing, where, log, fail }) {
     for (const h of ordered) {
       if (h.family === z.family || h.id <= z.id || !together(z.id, h.id) || !boxesMeet(box[z.id], box[h.id])) continue;
       const o = intersect(shapes[z.id], shapes[h.id]);
-      if (o && km2(o) > 1) fail(where, `zones "${z.id}" and "${h.id}" overlap by ${km2(o).toFixed(1)} km2`);
+      if (o && km2(o) > 1) { const line = `zones "${z.id}" and "${h.id}" overlap by ${km2(o).toFixed(1)} km2`; clash ? clash(`${where}: ${line}`) : fail(where, line); }
     }
     // pieces under 1 km2 are clip noise and go; small islands remain and are listed so a sliver stands out
     if (shapes[z.id].geometry.type === 'MultiPolygon') {
@@ -365,8 +366,24 @@ function countryName(f, lang) {
 // --- the map bundle: borders, land, labels, the cleaned zones and the terrain plan ---
 // the keys of the bundle that go to the story's base part, which the map asks for as host.part('base')
 export const DEFERRED = ['topo', 'land', 'zoneShapes', 'labels'];
+// What the cleaned zones of a story follow from, and where the build keeps them: zones only trim and overlap check
+// against zones that share a page with them, so a 1915 beachhead never cuts a hole in a 1919 occupation zone.
+function zoneInputs(E, M, pages, { where, cache, hash }) {
+  const pageZones = pages.map(pg => pg.harita.zones);
+  const pairs = new Set(pageZones.flatMap(zs => zs.flatMap(a => zs.map(b => a + ' ' + b))));
+  const together = (a, b) => pairs.has(a + ' ' + b);
+  const prio = f => M.families[f].priority;
+  const ordered = Object.values(E.zones).sort((a, b) => prio(a.family) - prio(b.family));
+  // the cleaned shapes follow from these inputs alone, so a build that leaves them as they were reads the cache
+  const zoneKey = hash({ code: GEOMETRY_CODE, extent: M.extent, land: M.land, smoothing: M.smoothing, pages: pageZones,
+    prio: Object.fromEntries(Object.keys(M.families).map(f => [f, prio(f)])), zones: ordered.map(z => [z.id, z.family, z.clipNames, z.geometry]) });
+  return { together, prio, ordered, zoneKey, zoneFile: path.join(cache, 'stories', path.basename(where), 'zones.json') };
+}
+
 function bundle(content, ctx) {
   const E = content.state, M = E.map, { pages, langs, T } = content, { log, fail, where, cache, hash, readCache, writeCache } = ctx;
+  // a check that finds the zones cleaned as they stand has nothing to test: the build kept them only where none overlap
+  if (ctx.overlaps) { const at = zoneInputs(E, M, pages, ctx); if (readCache(at.zoneFile)?.key === at.zoneKey) return null; }
   // borders are cut to the extent plus a margin, so a country with a long coastline elsewhere stays out of the bundle
   const [ew, es, ee, en] = M.extent, margin = 5;
   const clipBox = [Math.max(-180, ew - margin), Math.max(-90, es - margin), Math.min(180, ee + margin), Math.min(90, en + margin)];
@@ -420,24 +437,20 @@ function bundle(content, ctx) {
   // --- clean zones: trim by family priority, round the shared boundaries once, clip to land, validate ---
   // zones only trim and overlap check against zones that share a page with them, so a 1915 beachhead
   // never cuts a hole in a 1919 occupation zone
-  const pageZones = pages.map(pg => pg.harita.zones);
-  const pairs = new Set(pageZones.flatMap(zs => zs.flatMap(a => zs.map(b => a + ' ' + b))));
-  const together = (a, b) => pairs.has(a + ' ' + b);
-  const prio = f => M.families[f].priority;
-  const ordered = Object.values(E.zones).sort((a, b) => prio(a.family) - prio(b.family));
-  // the cleaned shapes follow from these inputs alone, so a build that leaves them as they were reads the cache
-  const zoneKey = hash({ code: GEOMETRY_CODE, extent: M.extent, land: M.land, smoothing: M.smoothing, pages: pageZones,
-    prio: Object.fromEntries(Object.keys(M.families).map(f => [f, prio(f)])), zones: ordered.map(z => [z.id, z.family, z.clipNames, z.geometry]) });
-  const zoneFile = path.join(cache, 'stories', path.basename(where), 'zones.json');
+  const { together, prio, ordered, zoneKey, zoneFile } = zoneInputs(E, M, pages, ctx);
   const cached = readCache(zoneFile);
   let shapes, zoneLines;
   if (cached?.key === zoneKey) {
     ({ shapes, lines: zoneLines } = cached);
     for (const l of zoneLines) log(l);
   } else {
-    ({ shapes, lines: zoneLines } = cleanZones({ ordered, prio, together, smoothing: M.smoothing, where, log, fail }));
-    writeCache(zoneFile, { key: zoneKey, shapes, lines: zoneLines });
+    // ctx.overlaps is the list a check hands in: each overlap goes on it, and the shapes are kept only where there is none
+    const clashes = ctx.overlaps ?? null;
+    ({ shapes, lines: zoneLines } = cleanZones({ ordered, prio, together, smoothing: M.smoothing, where, log, fail, clash: clashes && (line => clashes.push(line)) }));
+    if (!clashes?.length) writeCache(zoneFile, { key: zoneKey, shapes, lines: zoneLines });
   }
+  // a check reads the zones as the build cleans them and goes no further
+  if (ctx.overlaps) return null;
   const zones = Object.fromEntries(ordered.map(z => [z.id, { ...z, feature: shapes[z.id] }]));
   // the closest view each zone opens at sets the detail its outline keeps
   const zoneZoom = {};

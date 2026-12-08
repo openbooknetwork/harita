@@ -47,8 +47,11 @@ Then write `site.yaml` and a first story:
 1. Create `content/<id>/story.yaml` and one page folder with a `page.yaml` and a text file per language.
    [Content layout](docs/content.md) has every file.
 2. `npm run dev` builds the site, serves it at http://localhost:8080/ and rebuilds on each change.
-3. `npx harita check <id>` prints every problem in the story's pages, or `ok`. It skips the zone geometry and the
-   elevation tiles, so it takes about a second. `--places` also lists the markers a text names without a link.
+3. `npx harita check <id>` prints every problem in the story's pages, or `ok`. It tests the zones as the build
+   does: zones of two families that share a page and overlap by more than 1 km2 are a problem, each pair a line,
+   so a story that checks `ok` is one whose zones build. The cleaned zones are kept in `.cache/`, so the check
+   takes about a second while the zones stand as they were, and minutes after a zone, a page's list of zones or
+   harita itself changed. It skips the elevation tiles. `--places` also lists the markers a text names without a link.
 4. `npm run build` writes the static site to `dist/`.
 
 A project without an asset store builds with `harita build --local-assets`.
