@@ -37,6 +37,7 @@
   "files": [
     "bin",
     "src",
+    "docs",
     "scripts/nest-map-fields.mjs"
   ],
   "publishConfig": {
