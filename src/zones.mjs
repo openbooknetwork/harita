@@ -208,8 +208,10 @@ const label = z => `${z.story ?? 'shared'}/${z.id}`;
 export const describePair = p => `${label(p.a)} ~ ${label(p.b)}  ${p.redrawn ? 'redrawn since it was kept apart, ' : ''}${p.exact ? 'the same drawing' : `${Math.round(p.overlap * 100)}% overlap${p.overlap >= SAME ? ', the same land' : ''}${p.gap.km ? `, borders up to ${p.gap.km} km apart near ${p.gap.at.map(v => v.toFixed(2)).join(', ')}` : ''}`}, families ${p.a.family} / ${p.b.family}`;
 
 // A pair as --json prints it: the two zones as <story>/<id>, the share of their land they have in common, whether that
-// makes them the same land or one drawing, the widest gap of their borders, and why a kept pair is kept apart.
-export const pairData = p => ({ zones: [label(p.a), label(p.b)], families: [p.a.family, p.b.family], overlap: Math.round(p.overlap * 1e4) / 1e4, same_land: p.exact || p.overlap >= SAME, same_drawing: !!p.exact, gap_km: p.gap.km, gap_at: p.gap.at ?? null, redrawn: !!p.redrawn, ...(p.why ? { why: p.why } : {}) });
+// makes them the same land or one drawing, the outlines each is made of, the widest gap of their borders, and why a kept pair is kept apart.
+// the outlines a drawing is made of, its holes too: the gap of two borders is measured on the outer ones alone
+const rings = g => (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).reduce((n, poly) => n + poly.length, 0);
+export const pairData = p => ({ zones: [label(p.a), label(p.b)], families: [p.a.family, p.b.family], overlap: Math.round(p.overlap * 1e4) / 1e4, same_land: p.exact || p.overlap >= SAME, same_drawing: !!p.exact, rings: [rings(p.a.geometry), rings(p.b.geometry)], gap_km: p.gap.km, gap_at: p.gap.at ?? null, redrawn: !!p.redrawn, ...(p.why ? { why: p.why } : {}) });
 
 // The review page: the pairs on the left, the two zones over the land on the right, the widest gap marked.
 function reviewPage(pairs) {

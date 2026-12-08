@@ -698,7 +698,7 @@ harita zones --apart napoleonic-wars/sicily-1799 viking-age/sicily-970 --why "th
 
 `--json` prints one object in place of the lines: `pairs`, the pairs that stand, `kept`, the pairs kept apart, and
 `stale`, the entries of `apart.yaml` that name a zone that is gone. A pair has `zones` (`<story>/<id>`, `shared` for a
-zone of the book), `families`, `overlap` from 0 to 1, `same_land`, `same_drawing`, `gap_km`, `gap_at` and, where it is
+zone of the book), `families`, `overlap` from 0 to 1, `same_land`, `same_drawing`, `rings` (the outlines each drawing is made of, holes too), `gap_km`, `gap_at` and, where it is
 kept, `why`. It goes with `--like` and `--same-story`.
 
 `--share` moves a story's zone into `content/shared/zones/` with its translated name, and the story's pages name it

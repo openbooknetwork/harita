@@ -1226,7 +1226,7 @@ test('harita zones tells MultiPolygon zones apart by their parts', () => {
   const said = JSON.parse(out.join('\n'));
   assert.deepEqual(Object.keys(said), ['pairs', 'kept', 'stale']);
   assert.equal(said.pairs.length, 2);
-  assert.ok(said.pairs.every(p => p.same_drawing && p.same_land && p.overlap === 1 && p.gap_km === 0 && p.zones.every(z => z.includes('/'))));
+  assert.ok(said.pairs.every(p => p.same_drawing && p.same_land && p.overlap === 1 && p.gap_km === 0 && p.rings[0] === p.rings[1] && p.zones.every(z => z.includes('/'))));
 });
 
 test('harita zones finds copies and near copies across stories, and the review page shows them', async () => {
