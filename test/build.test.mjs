@@ -1220,6 +1220,13 @@ test('harita zones tells MultiPolygon zones apart by their parts', () => {
   multi('content/second-story/pages/010-landnam/zones/southwest.geojson', [[-20.5, 63.4, -19.5, 63.8], [-22, 63.8, -21, 64.2]]);
   const pairs = zones({ root, log: quiet });
   assert.deepEqual(pairs.map(p => [p.a.id, p.exact]).sort(), [['island', true], ['southwest', true]]);
+  // --json prints the same pairs as one object, for a script
+  const out = [];
+  zones({ root, json: true, log: l => out.push(l) });
+  const said = JSON.parse(out.join('\n'));
+  assert.deepEqual(Object.keys(said), ['pairs', 'kept', 'stale']);
+  assert.equal(said.pairs.length, 2);
+  assert.ok(said.pairs.every(p => p.same_drawing && p.same_land && p.overlap === 1 && p.gap_km === 0 && p.zones.every(z => z.includes('/'))));
 });
 
 test('harita zones finds copies and near copies across stories, and the review page shows them', async () => {

@@ -691,9 +691,15 @@ where it is. It writes `.cache/harita/zones.html` to look at them, the two zones
 harita zones                            # every pair of zones of two stories, or of a story and content/shared/zones/
 harita zones --same-story               # pairs within one story too, where dated shapes of a family overlap on purpose
 harita zones --like new.geojson         # the zones a zone about to be added looks like
+harita zones --json                     # the same pairs for a script, see below
 harita zones --share timur/ottoman-1402 --replace rise-of-the-ottomans/ottoman-lands-1402
 harita zones --apart napoleonic-wars/sicily-1799 viking-age/sicily-970 --why "the Bourbon kingdom, the emirate"
 ```
+
+`--json` prints one object in place of the lines: `pairs`, the pairs that stand, `kept`, the pairs kept apart, and
+`stale`, the entries of `apart.yaml` that name a zone that is gone. A pair has `zones` (`<story>/<id>`, `shared` for a
+zone of the book), `families`, `overlap` from 0 to 1, `same_land`, `same_drawing`, `gap_km`, `gap_at` and, where it is
+kept, `why`. It goes with `--like` and `--same-story`.
 
 `--share` moves a story's zone into `content/shared/zones/` with its translated name, and the story's pages name it
 as before. Each `--replace` zone of another story takes the shared outline through a `zones.yaml` entry beside it

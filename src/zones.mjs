@@ -207,6 +207,10 @@ function comparePairs(zones, { sameStory = false, against = null, store = openCa
 const label = z => `${z.story ?? 'shared'}/${z.id}`;
 export const describePair = p => `${label(p.a)} ~ ${label(p.b)}  ${p.redrawn ? 'redrawn since it was kept apart, ' : ''}${p.exact ? 'the same drawing' : `${Math.round(p.overlap * 100)}% overlap${p.overlap >= SAME ? ', the same land' : ''}${p.gap.km ? `, borders up to ${p.gap.km} km apart near ${p.gap.at.map(v => v.toFixed(2)).join(', ')}` : ''}`}, families ${p.a.family} / ${p.b.family}`;
 
+// A pair as --json prints it: the two zones as <story>/<id>, the share of their land they have in common, whether that
+// makes them the same land or one drawing, the widest gap of their borders, and why a kept pair is kept apart.
+export const pairData = p => ({ zones: [label(p.a), label(p.b)], families: [p.a.family, p.b.family], overlap: Math.round(p.overlap * 1e4) / 1e4, same_land: p.exact || p.overlap >= SAME, same_drawing: !!p.exact, gap_km: p.gap.km, gap_at: p.gap.at ?? null, redrawn: !!p.redrawn, ...(p.why ? { why: p.why } : {}) });
+
 // The review page: the pairs on the left, the two zones over the land on the right, the widest gap marked.
 function reviewPage(pairs) {
   const countries = world('50m').filter(f => f.geometry);
@@ -371,9 +375,9 @@ function sortApart(pairs, entries, index) {
 }
 const staleLine = e => `content/shared/zones/apart.yaml: ${e.zones.join(' ~ ')} names a zone that is gone, remove the entry`;
 
-// harita zones [--like <file>] [--same-story] [--share <story>/<id> [--replace <story>/<id> ...]] [--apart <zone> <zone>
+// harita zones [--json] [--like <file>] [--same-story] [--share <story>/<id> [--replace <story>/<id> ...]] [--apart <zone> <zone>
 // --why <text>]: prints the pairs of zones that look like one region and writes .cache/harita/zones.html. Returns them.
-export function zones({ root = process.cwd(), like = null, sameStory = false, share: from = null, replace = [], apart = null, why = null, cache = path.join(root, '.cache', 'kitap'), log = console.log } = {}) {
+export function zones({ root = process.cwd(), like = null, sameStory = false, share: from = null, replace = [], apart = null, why = null, json = false, cache = path.join(root, '.cache', 'kitap'), log = console.log } = {}) {
   const index = zoneIndex({ root });
   if (from) { share({ root, index, from, replace, log }); return []; }
   if (replace.length) throw new Error('--replace goes with --share <story>/<zone id>');
@@ -388,6 +392,12 @@ export function zones({ root = process.cwd(), like = null, sameStory = false, sh
   const found = comparePairs(all, { sameStory, against, store });
   store.save();
   const { kept, rest, stale } = sortApart(found, readApart(root), index);
+  if (json) {
+    fs.mkdirSync(cache, { recursive: true });
+    fs.writeFileSync(path.join(cache, 'zones.html'), reviewPage([...rest, ...kept]));
+    log(JSON.stringify({ pairs: rest.map(pairData), kept: kept.map(pairData), stale: stale.map(e => e.zones) }, null, 1));
+    return rest;
+  }
   for (const p of rest) log(describePair(p));
   for (const e of stale) log(staleLine(e));
   const page = path.join(cache, 'zones.html');
