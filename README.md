@@ -68,11 +68,12 @@ A project without an asset store builds with `harita build --local-assets`.
 | `harita rehash` | writes each image's hash again after an original changed |
 | `harita upload` | puts a story's images and elevation tiles in the asset store |
 | `harita deploy` | puts `dist/` in the site's bucket |
+| `harita worktree <story>` | makes a git worktree for the story's branch and sets it up |
 | `harita zones` | finds zones of different stories that cover the same land |
 | `harita patterns` | finds zone families whose colours look alike |
 | `harita coast` | prints the coast inside a box, for a battle plan |
 
-The first eight are kitap's commands, run with the map engine. The last three are harita's own.
+The first nine are kitap's commands, run with the map engine. The last three are harita's own.
 
 ## Reference
 
