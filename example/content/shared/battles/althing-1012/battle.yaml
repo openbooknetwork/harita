@@ -13,4 +13,9 @@ sides:
     commanders: [Flosi Þórðarson]
   - name: { en: "Njáll's kin and their allies" }
     color: settled
-    commanders: [Ásgrímr Elliða-Grímsson, Kári Sölmundarson]
+    forces:                       # who fought together on this side; a force with no colour takes the side's
+      - name: { en: "Njáll's kin" }
+        commanders: [Kári Sölmundarson]
+      - name: { en: "Their allies" }
+        color: "#5f8a3a"
+        commanders: [Ásgrímr Elliða-Grímsson]

@@ -859,7 +859,7 @@ test('a shared battle builds in every story that includes it, and harita i18n wr
   append(root, PLAN, 'markers: [lawrock]');
   const lines = [];
   i18n({ root, lang: 'tr', log: l => lines.push(l) });
-  assert.deepEqual(lines.filter(l => l.includes('althing-1012')), [`wrote ${BATTLE}/i18n/tr.yaml: 0 of 12 strings translated`]);
+  assert.deepEqual(lines.filter(l => l.includes('althing-1012')), [`wrote ${BATTLE}/i18n/tr.yaml: 0 of 14 strings translated`]);
   await make(root);
   for (const id of ['settlement-of-iceland', 'second-story']) {
     const B = bundleOf(root, id), fight = B.pages.find(p => p.id === 'althing-1012-fight');
@@ -943,6 +943,46 @@ test('a battle colour takes the story family of its id or alias, else its own wi
   assert.equal(B.battles['althing-1012'].sides[1].color, 'althing-1012_kin');
   assert.ok(plan(root).emblem.features.some(f => f.properties.family === 'althing-1012_kin'));
   assert.ok(read(root, 'settlement-of-iceland/en/landnam/index.html').includes('--z-althing-1012_kin:#2f6a9f;'));
+});
+
+test('a side names its forces, each with its fields and a colour of its own or its side\'s', async () => {
+  const root = copy();
+  skirmish(root, `{ name: Settlers, color: kin, casualties: Forty, forces: [{ name: The farm, commanders: [Ingólfr Arnarson], strength: Ten men }, { name: The ship, color: crew, casualties: Four }] },
+    { name: Raiders, color: "#123456", forces: [{ name: North }, { name: South, color: "#654321" }] }, { name: Monks, forces: [{ name: Elders }, { name: Novices }] }, { name: Farmers }`);
+  append(root, `${STORY}/shared/battles/skirmish-900/battle.yaml`, 'families: { kin: { color: "#2f6a9f" }, crew: { color: "#8e44ad" } }');
+  append(root, `${STORY}/pages/010-landnam/page.yaml`, 'battle: skirmish-900');
+  await make(root);
+  const { sides } = bundleOf(root).battles['skirmish-900'], [settlers, raiders, monks, farmers] = sides;
+  assert.equal(sides.length, 4); // no limit of three
+  assert.equal(settlers.casualties.en, 'Forty');
+  assert.deepEqual(settlers.forces.map(f => [f.name.en, f.color]), [['The farm', 'skirmish-900_kin'], ['The ship', 'skirmish-900_crew']]);
+  assert.equal(settlers.forces[0].commanders[0].en, 'Ingólfr Arnarson');
+  assert.equal(settlers.forces[0].strength.en, 'Ten men');
+  assert.equal(settlers.forces[1].casualties.en, 'Four');
+  assert.deepEqual(raiders.forces.map(f => f.color), ['#123456', '#654321']);
+  assert.deepEqual(monks.forces.map(f => f.color), [null, null]);
+  // a side without forces ships as it did
+  assert.deepEqual(farmers, { name: { en: 'Farmers' }, color: null, commanders: [], strength: null, casualties: null });
+});
+
+test('the catalogue holds the names of the forces, and --strict stops on one with no translation', async () => {
+  const root = copy(), cat = `${BATTLE}/i18n/tr.yaml`;
+  addLanguage(root, 'tr');
+  edit(root, `${BATTLE}/battle.yaml`, 'commanders: [Kári Sölmundarson]', 'commanders: [Kári Sölmundarson]\n        strength: Some\n        casualties: Few');
+  i18n({ root, lang: 'tr', log: quiet });
+  const text = fs.readFileSync(path.join(root, cat), 'utf8');
+  for (const j of [0, 1]) assert.match(text, new RegExp(`^battle\\.sides\\.1\\.forces\\.${j}\\.name: ""$`, 'm'));
+  for (const field of ['strength', 'casualties']) assert.match(text, new RegExp(`^battle\\.sides\\.1\\.forces\\.0\\.${field}: ""$`, 'm'));
+  assert.doesNotMatch(text, /commanders/);
+  fillCatalogue(root, cat); fillCatalogue(root, `${STORY}/i18n/tr.yaml`);
+  edit(root, cat, /^battle\.sides\.1\.forces\.1\.name: "x"$/m, 'battle.sides.1.forces.1.name: ""');
+  await assert.rejects(make(root, { strict: true }));
+  edit(root, cat, 'battle.sides.1.forces.1.name: ""', 'battle.sides.1.forces.1.name: "Müttefikleri"');
+  append(root, cat, 'battle.sides.1.forces.0.commanders.0: "Kári"');
+  await make(root, { strict: true });
+  const { forces } = bundleOf(root).battles['althing-1012'].sides[1];
+  assert.equal(forces[1].name.tr, 'Müttefikleri');
+  assert.equal(forces[0].commanders[0].tr, 'Kári');
 });
 
 test('a --local-assets build copies each original to dist/assets/<key>, which the pages, the export and og:image link', async () => {
@@ -1133,6 +1173,9 @@ test('a battle folder or an include used the wrong way stops the build, naming t
     [root => edit(root, `${STORY}/story.yaml`, 'smoothing: 4', '  held: { priority: 1, color: "#c62828", aliases: [settled] }\nsmoothing: 4'), /story\.yaml: family "held" has the alias "settled", which is the id of another family/],
     [root => edit(root, `${STORY}/story.yaml`, 'smoothing: 4', '  a1: { priority: 1, color: "#c62828", aliases: [kin] }\n  a2: { priority: 1, color: "#c62828", aliases: [kin] }\nsmoothing: 4'), /the alias "kin" is on both "a1" and "a2", keep it on one/],
     [root => edit(root, `${BATTLE}/battle.yaml`, 'color: settled', 'color: allies'), /althing-1012\/battle\.yaml: side 2 uses "allies", which is not in the battle's families/],
+    [root => edit(root, `${BATTLE}/battle.yaml`, 'color: "#5f8a3a"', 'color: allies'), /althing-1012\/battle\.yaml: side 2, force 2 uses "allies", which is not in the battle's families/],
+    [root => { skirmish(root, '{ name: Settlers, forces: [{ name: One }] }'); append(root, `${STORY}/pages/010-landnam/page.yaml`, 'battle: skirmish-900'); }, /skirmish-900\/battle\.yaml:\n\s+sides\.0\.forces: a side names two forces or more/],
+    [root => { skirmish(root, '{ name: Settlers, forces: [{ name: One }, { name: Two, forces: [{ name: A }, { name: B }] }] }'); append(root, `${STORY}/pages/010-landnam/page.yaml`, 'battle: skirmish-900'); }, /sides\.0\.forces\.1: Unrecognized key: "forces"/],
     [root => write(root, `${BATTLE}/markers.yaml`, 'camp:\n  lnglat: [-21.12, 64.26]\n  label: Camp\n  color: allies\n'), /althing-1012\/markers\.yaml: marker "camp" uses unknown family "allies", add it to families in battle\.yaml/],
     [root => append(root, PLAN, 'markers: [camp]'), /020-fight\/page\.yaml: unknown marker "camp"/],
     [root => write(root, 'content/shared/battles.yaml', 'x: {}\n'), /content\/shared\/battles\.yaml: battles live in folders now/],

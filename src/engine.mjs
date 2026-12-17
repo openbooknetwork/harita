@@ -225,12 +225,18 @@ function readStory(story, ctx) {
       const { color, color_dark } = sf ? M.families[sf] : c;
       E.families[s.fam(f)] = color_dark ? { color, color_dark } : { color };
     }
+    // a side, or a force of one: k is its key in the catalogue, what its name in a problem, and a force that names no
+    // colour takes its side's
+    const party = (p, k, what, sideColor = null) => {
+      const hex = p.color?.startsWith('#'), known = !p.color || hex || b.families[p.color];
+      if (!known) ctx.attempt(dir, () => fail(rel(file), `${what} uses "${p.color}", which is not in the battle's families`));
+      return { name: s.T(p.name, `${k}.name`), color: !p.color ? sideColor : !known ? null : hex ? p.color : s.fam(p.color), commanders: p.commanders.map((c, j) => s.T(c, `${k}.commanders.${j}`, { shared: true })),
+        strength: p.strength ? s.T(p.strength, `${k}.strength`) : null, casualties: p.casualties ? s.T(p.casualties, `${k}.casualties`) : null };
+    };
     const sides = b.sides.map((side, i) => {
-      const hex = side.color?.startsWith('#'), known = !side.color || hex || b.families[side.color];
-      if (!known) ctx.attempt(dir, () => fail(rel(file), `side ${i + 1} uses "${side.color}", which is not in the battle's families`));
-      const k = `battle.sides.${i}`;
-      return { name: s.T(side.name, `${k}.name`), color: !known || !side.color ? null : hex ? side.color : s.fam(side.color), commanders: side.commanders.map((c, j) => s.T(c, `${k}.commanders.${j}`, { shared: true })),
-        strength: side.strength ? s.T(side.strength, `${k}.strength`) : null, casualties: side.casualties ? s.T(side.casualties, `${k}.casualties`) : null };
+      const k = `battle.sides.${i}`, what = `side ${i + 1}`, out = party(side, k, what);
+      if (side.forces) out.forces = side.forces.map((f, j) => party(f, `${k}.forces.${j}`, `${what}, force ${j + 1}`, out.color));
+      return out;
     });
     E.battles[id] = { id, lnglat: b.lnglat, name: s.T(b.name, 'battle.name'), date: s.T(b.date, 'battle.date'), result: b.result ? s.T(b.result, 'battle.result') : null,
       sides, images: [], source: b.source ?? null, front: b.front ?? null };

@@ -97,20 +97,24 @@ export const Markers = z.record(Id, z.object({
 }).strict());
 
 // A battle in the shape of a Wikipedia infobox, shown as a card on the map.
-const Side = z.object({
+const Force = z.object({
   name: Translatable,
   color: z.string().optional(), // a family id or a hex colour
   commanders: z.array(Translatable).default([]),
   strength: Translatable.optional(),
   casualties: Translatable.optional(),
 }).strict();
+// a side may name the forces that fought together in it, each with a side's fields
+const Side = Force.extend({
+  forces: z.array(Force).min(2, 'a side names two forces or more, one alone is a plain side').optional(),
+});
 // battle.yaml in a battle folder, content/shared/battles/<id>/ or content/<story>/shared/battles/<id>/
 export const Battle = z.object({
   lnglat: z.tuple([Lon, Lat]),
   name: Translatable,
   date: Translatable,
   result: Translatable.optional(),
-  sides: z.array(Side).min(1).max(3),
+  sides: z.array(Side).min(1),
   images: z.array(Id).default([]), // shown in the card in this order, one at a time with arrows
   source: z.string().url().optional(),
   front: z.array(z.tuple([Lon, Lat])).min(2).optional(), // a line drawn while the battle is on the page

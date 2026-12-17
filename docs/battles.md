@@ -44,6 +44,25 @@ sides:
     commanders: [Bayezid I]
 ```
 
+A side that several forces made up names them in `forces`, two or more, and the card shows each with its own colour,
+commanders, strength and casualties. The side's own fields then tell what holds for the whole of it.
+
+```yaml
+sides:
+  - name: Allies
+    forces:
+      - name: British Fourth Army
+        color: britain                    # a force with no color takes its side's
+        commanders: [Henry Rawlinson]
+        strength: About 1,600 guns and 150 tanks
+      - name: Australian Corps
+        color: australia
+        commanders: [John Monash]
+  - name: German army
+    color: germany
+    casualties: About 5,100 taken prisoner on 29 September
+```
+
 A story shows a battle in one of two ways:
 
 - A page with `battle: ankara-1402` shows the card. One battle per page keeps the map readable.
@@ -73,7 +92,8 @@ families:
 A battle family that no story family matches keeps the battle's colours, and the build prints a warning.
 
 The battle's other languages come from its `i18n/<lang>.yaml`, keyed like a story's catalogue with `battle.` in front
-of the card's fields: `battle.name`, `battle.sides.0.name`, `pages.deployment.title`. `harita i18n <lang>` writes it.
+of the card's fields: `battle.name`, `battle.sides.0.name`, `battle.sides.0.forces.1.name`, `pages.deployment.title`.
+`harita i18n <lang>` writes it.
 A battle shows in every language of the story that uses it, and a string or a text it lacks shows in its
 `default_language`. The build prints each battle's coverage, and `--strict` fails on a gap.
 

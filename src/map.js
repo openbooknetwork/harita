@@ -104,10 +104,19 @@ function markerEl(m, battle){
 const sideColor = c => !c ? 'var(--rule)' : c.startsWith('#') ? c : `var(--z-${c})`;
 function battleCard(b){
   const el = document.createElement('div'); el.className = 'bc';
-  const side = s => `<div class="side" style="--c:${sideColor(s.color)}"><h5>${esc(L(s.name))}</h5><dl>
+  const fields = s => `<dl>
     ${s.commanders.length ? `<dt>${esc(T().commanders)}</dt><dd><ul>${s.commanders.map(c => `<li>${esc(L(c))}</li>`).join('')}</ul></dd>` : ''}
     ${s.strength ? `<dt>${esc(T().strength)}</dt><dd>${esc(L(s.strength))}</dd>` : ''}
-    ${s.casualties ? `<dt>${esc(T().casualties)}</dt><dd>${esc(L(s.casualties))}</dd>` : ''}</dl></div>`;
+    ${s.casualties ? `<dt>${esc(T().casualties)}</dt><dd>${esc(L(s.casualties))}</dd>` : ''}</dl>`;
+  const told = s => s.commanders.length || s.strength || s.casualties ? fields(s) : '';
+  // once a side names its forces every side stands as a camp, under a head: stacked on a phone, an enemy without one
+  // would read as one more ally
+  const camps = b.sides.some(s => s.forces);
+  const force = f => `<div class="force" style="--c:${sideColor(f.color)}"><h6>${esc(L(f.name))}</h6>${told(f)}</div>`;
+  const camp = s => s.forces
+    ? `<div class="side camp"><div class="head"><h5>${esc(L(s.name))}</h5>${told(s)}</div>${s.forces.map(force).join('')}</div>`
+    : `<div class="side camp lone" style="--c:${sideColor(s.color)}"><div class="head"><h5>${esc(L(s.name))}</h5></div>${told(s) && `<div class="force">${told(s)}</div>`}</div>`;
+  const side = s => camps ? camp(s) : `<div class="side" style="--c:${sideColor(s.color)}"><h5>${esc(L(s.name))}</h5>${fields(s)}</div>`;
   const pics = b.images.map(id => B.images[id]);
   // the caption sits outside the fixed height slide, else it spills under the arrows
   const pic = i => `<img src="${esc(pics[i].src)}" alt="${esc(L(pics[i].caption))}" data-img="${esc(b.images[i])}">`;
@@ -115,7 +124,7 @@ function battleCard(b){
   el.innerHTML = `<header><span class="ic">${ICONS.swords}</span><div><h4>${esc(L(b.name))}</h4><small>${esc(L(b.date))}</small></div></header>
     ${pics.length ? `<figure class="pic"><div class="slide">${pic(0)}</div><figcaption>${cap(0)}</figcaption>${pics.length > 1 ? `<div class="nav"><button type="button" data-dir="-1" aria-label="${esc(T().previous_image)}">${ICONS['chevron-left']}</button><span class="n">1 / ${pics.length}</span><button type="button" data-dir="1" aria-label="${esc(T().next_image)}">${ICONS['chevron-right']}</button></div>` : ''}</figure>` : ''}
     ${b.result ? `<div class="result"><b>${esc(T().result)}</b><span>${esc(L(b.result))}</span></div>` : ''}
-    <div class="sides">${b.sides.map(side).join('')}</div>
+    <div class="sides${camps || b.sides.length > 3 ? ' camps' : ''}">${b.sides.map(side).join('')}</div>
     ${b.source ? `<footer><a href="${esc(b.source)}" target="_blank" rel="noopener">${esc(T().source)} ${ICONS['external-link']}</a></footer>` : ''}`;
   if (pics.length > 1) { // little arrows step through the images without closing the card
     let i = 0;
@@ -142,6 +151,8 @@ function openBattle(id){
   const at = H.battles[id].lnglat;
   const popup = new maplibregl.Popup({ offset: 30, maxWidth: 'none', focusAfterOpen: false, anchor: 'bottom', closeOnClick: false }).setLngLat(at).setDOMContent(battleCard(H.battles[id])).addTo(m);
   battlePopup = popup;
+  // on a map narrower than the card, the card takes the map's width, else its start is cut off
+  popup.getElement().querySelector('.maplibregl-popup-content').style.maxWidth = `${$('map').clientWidth - 24}px`;
   // the card's own × closes it; that counts as the reader closing it, so the map slides back
   popup.on('close', () => { if (battlePopup !== popup) return; battlePopup = null; restoreNudge(); });
   // the map slides only if the card runs past its edge

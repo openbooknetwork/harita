@@ -57,3 +57,24 @@
   background:none;color:var(--ink-2);font:18px/1 var(--body);cursor:pointer}
 .bc-dock .bc-close:hover{color:var(--ink);background:var(--paper-2)}
 .bc-dock .bc-close:focus-visible{outline:2px solid var(--accent)}
+/* A card whose sides name their forces, or that has more than three sides. kitap styles the rest of the card. Each side
+   draws a line around itself, and the box cuts off those at its own edge, so columns and wrapped rows stand apart. What
+   the box would cut off of a long word goes on the next line. */
+.bc .sides.camps{overflow:hidden;overflow-wrap:anywhere}
+.bc .sides.camps .side,:root[dir="rtl"] .bc .sides.camps .side{border-top:0;box-shadow:0 0 0 1px var(--rule)}
+.bc .side.camp{padding:0;border-inline-start:0}
+.bc .camp .head{padding:.571rem 1rem;border-bottom:1px solid var(--rule);background:color-mix(in srgb,var(--ink) 7%,var(--panel))}
+.bc .camp .head h5{margin:0;font-family:var(--display);font-weight:500;font-size:1.071rem}
+.bc .camp .head dl{margin-top:.286rem}
+.bc .camp .force{padding:.571rem 1rem;border-inline-start:3px solid var(--c,var(--rule))}
+.bc .camp .force + .force{border-top:1px solid var(--rule)}
+.bc .camp .force h6{margin:0;font-size:.929rem;font-weight:600;line-height:1.3}
+.bc .camp .force h6 + dl{margin-top:.286rem}
+/* a side with no forces: one bar beside its head and its fields */
+.bc .side.camp.lone{border-inline-start:3px solid var(--c,var(--rule))}
+.bc .camp.lone .force{border-inline-start:0}
+.bc .camp.lone :is(.head,.force){padding-inline-start:calc(1rem - 3px)}
+/* the commanders on one line. The dot is drawn here, as a comma is not the same sign in every language */
+.bc .camp ul{padding:0;list-style:none}
+.bc .camp li{display:inline-block;margin-inline-end:.286rem} /* a name stays whole, also one in another script */
+.bc .camp li:not(:last-child)::after{content:"\a0·"}
