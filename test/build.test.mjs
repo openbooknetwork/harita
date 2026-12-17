@@ -518,11 +518,12 @@ test('names, citations and credits show in the source language until a catalogue
   assert.match(fs.readFileSync(cat, 'utf8'), /# Names, citations and credits[^\n]*\n\n# Þingvellir\nmarkers\.thingvellir\.label: "Thingvellir"/);
 });
 
+const zoneStates = cache => { const dir = path.join(cache, 'stories/settlement-of-iceland'); return fs.readdirSync(dir).filter(f => /^zones-/.test(f)).map(f => path.join(dir, f)); };
 test('a build that leaves the zone inputs as they were takes the cleaned zones from the cache', async () => {
   const root = copy(), cache = fs.mkdtempSync(path.join(os.tmpdir(), 'harita-cache-'));
   await make(root, { cache });
   // a stand-in shape under the saved key shows whether the next build reads the cache
-  const file = path.join(cache, 'stories/settlement-of-iceland/zones.json'), saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const file = zoneStates(cache)[0], saved = JSON.parse(fs.readFileSync(file, 'utf8'));
   const tiny = { type: 'Polygon', coordinates: [[[-20, 64], [-19.9, 64], [-20, 64.1], [-20, 64]]] };
   fs.writeFileSync(file, JSON.stringify({ ...saved, shapes: { ...saved.shapes, island: { type: 'Feature', properties: {}, geometry: tiny } } }));
   append(root, `${STORY}/pages/020-althing/text/en.md`, 'A text edit leaves the zones alone.');
@@ -532,6 +533,27 @@ test('a build that leaves the zone inputs as they were takes the cleaned zones f
   edit(root, `${STORY}/pages/020-althing/zones/island.geojson`, '[-13, 67]', '[-13.5, 67]');
   await make(root, { cache });
   assert.notDeepEqual(rounded(zoneGeometry(bundleOf(root), 'island')), tiny);
+});
+
+test('each state of the zones keeps its own file, zones.json is the one used last, and the oldest go', async () => {
+  const root = copy(), cache = fs.mkdtempSync(path.join(os.tmpdir(), 'harita-cache-')), island = `${STORY}/pages/020-althing/zones/island.geojson`;
+  const last = () => JSON.parse(fs.readFileSync(path.join(cache, 'stories/settlement-of-iceland/zones.json'), 'utf8')).key;
+  await make(root, { cache });
+  const first = last(), [file] = zoneStates(cache);
+  edit(root, island, '[-13, 67]', '[-13.5, 67]');
+  await make(root, { cache });
+  assert.notEqual(last(), first);
+  assert.equal(zoneStates(cache).length, 2);
+  // back to the first state: its file is still there, and zones.json follows
+  edit(root, island, '[-13.5, 67]', '[-13, 67]');
+  await make(root, { cache });
+  assert.equal(last(), first);
+  assert.equal(zoneStates(cache).length, 2);
+  // older states than the last eight are forgotten, and the one in use stays
+  for (let i = 0; i < 9; i++) { const f = path.join(path.dirname(file), `zones-old${i}.json`); fs.writeFileSync(f, '{}'); fs.utimesSync(f, 1000 + i, 1000 + i); }
+  await make(root, { cache });
+  assert.equal(zoneStates(cache).length, 8);
+  assert.ok(fs.existsSync(file));
 });
 
 test('a zone keeps the detail of the closest page that shows it', async () => {

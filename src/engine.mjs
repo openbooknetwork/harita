@@ -377,13 +377,34 @@ function zoneInputs(E, M, pages, { where, cache, hash }) {
   // the cleaned shapes follow from these inputs alone, so a build that leaves them as they were reads the cache
   const zoneKey = hash({ code: GEOMETRY_CODE, extent: M.extent, land: M.land, smoothing: M.smoothing, pages: pageZones,
     prio: Object.fromEntries(Object.keys(M.families).map(f => [f, prio(f)])), zones: ordered.map(z => [z.id, z.family, z.clipNames, z.geometry]) });
-  return { together, prio, ordered, zoneKey, zoneFile: path.join(cache, 'stories', path.basename(where), 'zones.json') };
+  const folder = path.join(cache, 'stories', path.basename(where));
+  return { together, prio, ordered, zoneKey, zoneFile: path.join(folder, `zones-${String(zoneKey).slice(0, 20)}.json`), lastFile: path.join(folder, 'zones.json') };
+}
+
+// The cleaned zones are kept in a file for each state of the inputs, so two checks at once of a story in two states
+// keep each other's work. `zones.json` beside them is a copy of the state used last, for the tools that read it.
+const ZONE_STATES = 8;
+function readZones({ zoneKey, zoneFile, lastFile }, readCache) {
+  const cached = readCache(zoneFile);
+  if (cached?.key !== zoneKey) return null;
+  useZones(zoneFile, lastFile);
+  return cached;
+}
+// Marks a state as the one used last, and forgets the states used longest ago. Another process may take a file away
+// at any moment: the cache is then only a little colder, so nothing here stops a build.
+function useZones(zoneFile, lastFile) {
+  const folder = path.dirname(zoneFile), tmp = `${lastFile}.${process.pid}`, now = new Date();
+  try { fs.copyFileSync(zoneFile, tmp); fs.renameSync(tmp, lastFile); fs.utimesSync(zoneFile, now, now); } catch { /* as above */ }
+  try {
+    fs.readdirSync(folder).filter(f => /^zones-\w+\.json$/.test(f)).map(f => path.join(folder, f))
+      .map(f => [f, fs.statSync(f).mtimeMs]).sort((a, b) => b[1] - a[1]).slice(ZONE_STATES).forEach(([f]) => fs.rmSync(f, { force: true }));
+  } catch { /* as above */ }
 }
 
 function bundle(content, ctx) {
   const E = content.state, M = E.map, { pages, langs, T } = content, { log, fail, where, cache, hash, readCache, writeCache } = ctx;
   // a check that finds the zones cleaned as they stand has nothing to test: the build kept them only where none overlap
-  if (ctx.overlaps) { const at = zoneInputs(E, M, pages, ctx); if (readCache(at.zoneFile)?.key === at.zoneKey) return null; }
+  if (ctx.overlaps && readZones(zoneInputs(E, M, pages, ctx), readCache)) return null;
   // borders are cut to the extent plus a margin, so a country with a long coastline elsewhere stays out of the bundle
   const [ew, es, ee, en] = M.extent, margin = 5;
   const clipBox = [Math.max(-180, ew - margin), Math.max(-90, es - margin), Math.min(180, ee + margin), Math.min(90, en + margin)];
@@ -437,17 +458,17 @@ function bundle(content, ctx) {
   // --- clean zones: trim by family priority, round the shared boundaries once, clip to land, validate ---
   // zones only trim and overlap check against zones that share a page with them, so a 1915 beachhead
   // never cuts a hole in a 1919 occupation zone
-  const { together, prio, ordered, zoneKey, zoneFile } = zoneInputs(E, M, pages, ctx);
-  const cached = readCache(zoneFile);
+  const inputs = zoneInputs(E, M, pages, ctx), { together, prio, ordered, zoneKey, zoneFile, lastFile } = inputs;
+  const cached = readZones(inputs, readCache);
   let shapes, zoneLines;
-  if (cached?.key === zoneKey) {
+  if (cached) {
     ({ shapes, lines: zoneLines } = cached);
     for (const l of zoneLines) log(l);
   } else {
     // ctx.overlaps is the list a check hands in: each overlap goes on it, and the shapes are kept only where there is none
     const clashes = ctx.overlaps ?? null;
     ({ shapes, lines: zoneLines } = cleanZones({ ordered, prio, together, smoothing: M.smoothing, where, log, fail, clash: clashes && (line => clashes.push(line)) }));
-    if (!clashes?.length) writeCache(zoneFile, { key: zoneKey, shapes, lines: zoneLines });
+    if (!clashes?.length) { writeCache(zoneFile, { key: zoneKey, shapes, lines: zoneLines }); useZones(zoneFile, lastFile); }
   }
   // a check reads the zones as the build cleans them and goes no further
   if (ctx.overlaps) return null;

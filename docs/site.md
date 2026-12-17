@@ -69,4 +69,5 @@ and the elevation tiles in `.cache/harita/`.
 
 The build keeps each story's cleaned zones in `.cache/harita/stories/<story>/`. A build that leaves a story's zone
 files, the zone lists of its pages and the zone settings in `story.yaml` as they were reads the zones from there, so a
-text edit to a story with many zones rebuilds in seconds.
+text edit to a story with many zones rebuilds in seconds. The last eight states of the zones each keep a file there,
+`zones-<key>.json`, so checks that run side by side keep each other's work, and `zones.json` is a copy of the one used last.

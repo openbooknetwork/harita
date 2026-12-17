@@ -46,32 +46,48 @@ function near(clip, [w, s, e, n], margin = 0.1) {
 
 // Where one zone's vertex lies on another zone's edge, the edge gets that vertex too, so both boundaries
 // carry the same points and TopoJSON sees one shared arc. Trimming leaves such points on the trimmed side only.
-function node(features) {
+export function node(features) {
+  // The same answer as a walk over every candidate point for every edge, found through a grid of the points:
+  // an edge reads only the cells its box touches. The points an edge takes are sorted by their place on the edge,
+  // then by the order the walk would have met them in, so the result is the walk's own.
   const all = features.map(f => ({ f, bbox: turf.bbox(f), points: rings(f).flat() }));
-  for (const target of all) {
+  const CELL = 0.02, cellOf = v => Math.floor(v / CELL);
+  const grid = new Map();
+  all.forEach((o, zi) => o.points.forEach((p, pi) => {
+    const k = cellOf(p[0]) + ',' + cellOf(p[1]);
+    let cell = grid.get(k); if (!cell) grid.set(k, cell = []);
+    cell.push([zi, pi, p]);
+  }));
+  all.forEach((target, ti) => {
     const [w, s, e, n] = target.bbox;
-    const candidates = all.filter(o => o !== target && o.bbox[0] <= e && o.bbox[2] >= w && o.bbox[1] <= n && o.bbox[3] >= s).flatMap(o => o.points);
-    if (!candidates.length) continue;
+    const near = all.map(o => o !== target && o.bbox[0] <= e && o.bbox[2] >= w && o.bbox[1] <= n && o.bbox[3] >= s);
+    if (!near.some((x, i) => x && all[i].points.length)) return;
     for (const ring of rings(target.f)) {
       for (let i = ring.length - 2; i >= 0; i--) {
         const a = ring[i], b = ring[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], len2 = dx * dx + dy * dy;
         if (!len2) continue;
+        const x0 = Math.min(a[0], b[0]) - 1e-9, x1 = Math.max(a[0], b[0]) + 1e-9, y0 = Math.min(a[1], b[1]) - 1e-9, y1 = Math.max(a[1], b[1]) + 1e-9;
         const inside = [];
-        for (const p of candidates) {
-          if (p[0] < Math.min(a[0], b[0]) - 1e-9 || p[0] > Math.max(a[0], b[0]) + 1e-9 || p[1] < Math.min(a[1], b[1]) - 1e-9 || p[1] > Math.max(a[1], b[1]) + 1e-9) continue;
-          const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2;
-          if (t <= 1e-9 || t >= 1 - 1e-9) continue;
-          const cross = Math.abs((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / Math.sqrt(len2);
-          if (cross < 1e-8) inside.push([t, p]);
+        for (let cx = cellOf(x0); cx <= cellOf(x1); cx++) for (let cy = cellOf(y0); cy <= cellOf(y1); cy++) {
+          const cell = grid.get(cx + ',' + cy);
+          if (!cell) continue;
+          for (const [zi, pi, p] of cell) {
+            if (!near[zi]) continue;
+            if (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1) continue;
+            const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2;
+            if (t <= 1e-9 || t >= 1 - 1e-9) continue;
+            const cross = Math.abs((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / Math.sqrt(len2);
+            if (cross < 1e-8) inside.push([t, p, zi, pi]);
+          }
         }
         if (!inside.length) continue;
-        inside.sort((x, y) => x[0] - y[0]);
+        inside.sort((x, y) => x[0] - y[0] || x[2] - y[2] || x[3] - y[3]);
         const seen = new Set(), add = [];
         for (const [, p] of inside) { const k = key(p); if (!seen.has(k)) { seen.add(k); add.push(p); } }
         ring.splice(i + 1, 0, ...add);
       }
     }
-  }
+  });
 }
 
 // zones: [{ id, family, geometry, clip }] in priority order (highest first). Returns { id: Feature }.
