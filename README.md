@@ -63,6 +63,7 @@ A project without an asset store builds with `harita build --local-assets`.
 | `harita build` | writes the site to `dist/`; `--strict` fails on a gap, `--only` and `--story` build one story |
 | `harita dev` | watches, rebuilds and serves |
 | `harita check <story>` | checks a story's pages in about a second |
+| `harita check collections` | checks the files of `collections/`, each a set of stories under a title |
 | `harita i18n <lang>` | writes or refreshes a language's catalogues |
 | `harita image <file or url> <name>` | adds an image |
 | `harita rehash` | writes each image's hash again after an original changed |
