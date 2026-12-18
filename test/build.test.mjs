@@ -1315,6 +1315,46 @@ test('harita zones tells MultiPolygon zones apart by their parts', () => {
   assert.ok(said.pairs.every(p => p.same_drawing && p.same_land && p.overlap === 1 && p.gap_km === 0 && p.rings[0] === p.rings[1] && p.zones.every(z => z.includes('/'))));
 });
 
+test('harita zones --story measures one story alone, --json writes no page, and a worktree reads the main checkout\'s cache', () => {
+  const root = copy(), zonesOf = s => [`content/${s}/pages/020-althing/zones/island.geojson`, `content/${s}/pages/010-landnam/zones/southwest.geojson`];
+  secondStory(root);
+  fs.cpSync(path.join(root, STORY), path.join(root, 'content/third-story'), { recursive: true });
+  edit(root, 'content/third-story/story.yaml', 'id: settlement-of-iceland', 'id: third-story');
+  // three hands draw the same land: every two stories pair, and --story second-story keeps the pairs it is in
+  for (const f of zonesOf('second-story')) redraw(root, f);
+  for (const f of zonesOf('third-story')) redraw(root, f, 0.004);
+  const names = pairs => pairs.map(p => [p.a.story, p.b.story].sort().join(' ~ ') + ' ' + p.a.id).sort();
+  assert.equal(zones({ root, log: quiet }).length, 6);
+  const own = zones({ root, story: 'second-story', log: quiet });
+  assert.deepEqual(names(own), ['second-story ~ settlement-of-iceland island', 'second-story ~ settlement-of-iceland southwest', 'second-story ~ third-story island', 'second-story ~ third-story southwest']);
+  assert.throws(() => zones({ root, story: 'nowhere', log: quiet }), /--story nowhere: no story of that name, the stories are /);
+  assert.throws(() => zones({ root, story: 'second-story', like: path.join(root, ISLAND), log: quiet }), /--story and --like do not go together/);
+  // a script reads the object: no review page is drawn for it
+  const page = path.join(root, '.cache/kitap/zones.html'), out = [];
+  fs.rmSync(page);
+  zones({ root, json: true, story: 'second-story', log: l => out.push(l) });
+  assert.equal(JSON.parse(out.join('\n')).pairs.length, 4);
+  assert.ok(!fs.existsSync(page));
+  // a linked worktree has no cache yet: it reads what the main checkout measured, and writes its own file alone
+  const tree = fs.mkdtempSync(path.join(os.tmpdir(), 'harita-tree-')), main = path.join(root, '.cache/kitap/zone-compare.json');
+  fs.cpSync(path.join(root, 'content'), path.join(tree, 'content'), { recursive: true });
+  fs.cpSync(path.join(root, 'site.yaml'), path.join(tree, 'site.yaml'));
+  fs.writeFileSync(path.join(tree, '.git'), `gitdir: ${path.join(root, '.git', 'worktrees', 'tree')}\n`);
+  const held = JSON.parse(fs.readFileSync(main, 'utf8')), key = Object.keys(held.overlap)[0];
+  held.overlap = Object.fromEntries(Object.keys(held.overlap).map(k => [k, 0.9123]));
+  fs.writeFileSync(main, JSON.stringify(held));
+  const before = fs.readFileSync(main, 'utf8');
+  const read = zones({ root: tree, story: 'second-story', log: quiet });
+  assert.ok(key && read.length === 4 && read.every(p => p.overlap === 0.9123), JSON.stringify(read.map(p => p.overlap)));
+  // what the worktree measures itself goes into its own file
+  const mine = path.join(tree, '.cache/kitap/zone-compare.json');
+  assert.ok(!fs.existsSync(mine));
+  redraw(tree, zonesOf('second-story')[0], 0.001);
+  assert.equal(zones({ root: tree, story: 'second-story', log: quiet }).length, 4);
+  assert.ok(Object.values(JSON.parse(fs.readFileSync(mine, 'utf8')).overlap).some(v => v !== 0.9123));
+  assert.equal(fs.readFileSync(main, 'utf8'), before);
+});
+
 test('harita zones finds copies and near copies across stories, and the review page shows them', async () => {
   const root = copy();
   secondStory(root);

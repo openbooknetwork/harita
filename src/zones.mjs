@@ -95,6 +95,14 @@ function landOf(zone) {
   return land ? { land: land.geometry, area: turf.area(land) / 1e6, box: turf.bbox(land) } : null;
 }
 
+// The main checkout of a linked git worktree, or null: there .git is a file that names <main>/.git/worktrees/<name>.
+function mainCheckout(root) {
+  try {
+    const found = /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/][^\\/]+\s*$/.exec(fs.readFileSync(path.join(root, '.git'), 'utf8'));
+    return found && path.resolve(found[1]) !== path.resolve(root) ? found[1] : null;
+  } catch { return null; }
+}
+
 // The cache of land cuts, keyed by the drawing, its clip and this code, and of overlaps and border gaps, keyed by two
 // land cuts. A run measures only what changed and keeps what it used, a partial run such as --like everything else too.
 // It is written as the run goes, after every EVERY new measures, so a run that is stopped keeps its work: a cold cache
@@ -102,10 +110,14 @@ function landOf(zone) {
 const EVERY = 25;
 const TABLES = ['land', 'overlap', 'gap'];
 const tables = () => Object.fromEntries(TABLES.map(t => [t, {}]));
-function openCache(dir, { partial = false } = {}) {
+function openCache(dir, { partial = false, root = null } = {}) {
   const file = dir && path.join(dir, 'zone-compare.json');
-  let saved = tables();
-  try { if (file) saved = { ...saved, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch { saved = tables(); }
+  const read = f => { try { return { ...tables(), ...JSON.parse(fs.readFileSync(f, 'utf8')) }; } catch { return tables(); } };
+  let saved = file ? read(file) : tables();
+  // A worktree of a story starts with no cache of its own, and the main checkout has measured most of the book: its
+  // entries are read too, never written. An entry is keyed by the drawings it comes from, so it holds in any checkout.
+  const main = file && root && mainCheckout(root);
+  if (main) { const theirs = read(path.join(main, path.relative(root, file))); saved = Object.fromEntries(TABLES.map(t => [t, { ...theirs[t], ...saved[t] }])); }
   const used = tables();
   let changed = false, made = 0;
   const write = keepAll => {
@@ -149,6 +161,13 @@ function withLand(index, store, { only = null, log = null } = {}) {
   });
 }
 
+// What a comparison for some stories alone measures: their zones, and each other zone whose drawing's box meets one
+// of theirs. A copy is still found anywhere, by its drawing.
+function nearStories(index, stories) {
+  const box = z => turf.bbox(turf.feature(z.geometry)), boxes = index.filter(z => stories.includes(z.story)).map(box);
+  return new Set(index.filter(z => stories.includes(z.story) || boxes.some(b => boxesMeet(b, box(z)))));
+}
+
 // The widest gap between the two borders: from each point of one drawing that lies on land, the distance to the other
 // drawing's outline, in km. A point at sea draws no border, so it does not count.
 function widestGap(a, b) {
@@ -186,12 +205,13 @@ function comparePairs(zones, { sameStory = false, against = null, store = openCa
   const tree = turf.geojsonRbush();
   const withLandOnly = zones.filter(z => z.land);
   tree.load(turf.featureCollection(withLandOnly.map((z, i) => turf.bboxPolygon(z.box, { properties: { i } }))));
+  const place = new Map(withLandOnly.map((z, i) => [z, i]));
   for (const a of against ?? withLandOnly) {
     if (!a.land) continue;
     for (const hit of tree.search(turf.bboxPolygon(a.box)).features) {
       const b = withLandOnly[hit.properties.i];
       // each pair once, from its first zone
-      if (!against && hit.properties.i <= withLandOnly.indexOf(a)) continue;
+      if (!against && hit.properties.i <= place.get(a)) continue;
       if (!wanted(a, b) || Math.min(a.area, b.area) / Math.max(a.area, b.area) < REPORT) continue;
       const overlap = store.get('overlap', [a.landKey, b.landKey].sort().join(' '), () => {
         const both = turf.intersect(turf.featureCollection([turf.feature(a.land), turf.feature(b.land)]));
@@ -215,19 +235,25 @@ export const pairData = p => ({ zones: [label(p.a), label(p.b)], families: [p.a.
 
 // The review page: the pairs on the left, the two zones over the land on the right, the widest gap marked.
 function reviewPage(pairs) {
-  const countries = world('50m').filter(f => f.geometry);
+  countryBoxes ??= world('50m').filter(f => f.geometry).map(f => ({ f, box: turf.bbox(f) }));
+  // The land around a pair is cut from the countries once for each part of the world, the pair's box grown to whole
+  // degrees, and the page holds each cut once: the pairs of one region, such as every France of a war, share it. A
+  // cut for every pair took minutes on a book of some hundred pairs.
+  const lands = new Map();
+  const landIn = around => turf.featureCollection(countryBoxes.filter(c => boxesMeet(c.box, around)).map(c => {
+    // the countries around the pair, without the empty parts a clip leaves, which the map refuses
+    const g = turf.bboxClip(c.f, around).geometry, polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).filter(p => p[0]?.length >= 4).map(p => p.filter(r => r.length >= 4));
+    const g2 = polys.length ? withoutLakes(turf.multiPolygon(polys).geometry) : null;
+    return g2 ? turf.feature(g2) : null;
+  }).filter(Boolean));
   const data = pairs.map(p => {
     const box = turf.bbox(turf.featureCollection([turf.feature(p.a.geometry), turf.feature(p.b.geometry)]));
-    const [w, s, e, n] = box, around = [w - 1, s - 1, e + 1, n + 1];
-    // the countries around the pair, without the empty parts a clip leaves, which the map refuses
-    const land = countries.filter(c => boxesMeet(turf.bbox(c), around)).map(c => {
-      const g = turf.bboxClip(c, around).geometry, polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).filter(p => p[0]?.length >= 4).map(p => p.filter(r => r.length >= 4));
-      const g2 = polys.length ? withoutLakes(turf.multiPolygon(polys).geometry) : null;
-      return g2 ? turf.feature(g2) : null;
-    }).filter(Boolean);
+    const [w, s, e, n] = box, around = [Math.floor(w - 1), Math.floor(s - 1), Math.ceil(e + 1), Math.ceil(n + 1)], land = around.join(' ');
+    if (!lands.has(land)) lands.set(land, landIn(around));
     return { title: describePair(p), a: label(p.a), b: label(p.b), names: [p.a.name, p.b.name], overlap: p.overlap, exact: p.exact, gap: p.gap, box, why: p.why ?? null,
-      drawn: [p.a.geometry, p.b.geometry], cut: [p.a.land, p.b.land], land: turf.featureCollection(land) };
+      drawn: [p.a.geometry, p.b.geometry], cut: [p.a.land, p.b.land], land };
   });
+  const landsJson = JSON.stringify(Object.fromEntries(lands)).replace(/</g, '\\u003c');
   const json = JSON.stringify(data).replace(/</g, '\\u003c');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Zone pairs</title>
@@ -247,6 +273,7 @@ nav button[aria-current]{background:var(--rule)}nav small{display:block;opacity:
 <script src="${MAPLIBRE}.js"></script>
 <script>
 const PAIRS = ${json};
+const LANDS = ${landsJson};
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const map = new maplibregl.Map({ container: 'map', style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#b9d3e6' } }] } });
 let cur = 0;
@@ -256,7 +283,7 @@ function show(i) {
   document.querySelectorAll('nav button').forEach((b, j) => j === i ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'));
   document.getElementById('la').textContent = p.a + ': ' + p.names[0];
   document.getElementById('lb').textContent = p.b + ': ' + p.names[1];
-  map.getSource('land').setData(p.land);
+  map.getSource('land').setData(LANDS[p.land]);
   map.getSource('zones').setData(fc(cut ? p.cut : p.drawn));
   map.getSource('drawn').setData(fc(p.drawn));
   map.getSource('gap').setData(p.gap.at ? { type: 'Feature', properties: { km: p.gap.km + ' km' }, geometry: { type: 'LineString', coordinates: [p.gap.at, p.gap.to] } } : fc([]));
@@ -377,15 +404,19 @@ function sortApart(pairs, entries, index) {
 }
 const staleLine = e => `content/shared/zones/apart.yaml: ${e.zones.join(' ~ ')} names a zone that is gone, remove the entry`;
 
-// harita zones [--json] [--like <file>] [--same-story] [--share <story>/<id> [--replace <story>/<id> ...]] [--apart <zone> <zone>
+// harita zones [--json] [--story <id>] [--like <file>] [--same-story] [--share <story>/<id> [--replace <story>/<id> ...]] [--apart <zone> <zone>
 // --why <text>]: prints the pairs of zones that look like one region and writes .cache/harita/zones.html. Returns them.
-export function zones({ root = process.cwd(), like = null, sameStory = false, share: from = null, replace = [], apart = null, why = null, json = false, cache = path.join(root, '.cache', 'kitap'), log = console.log } = {}) {
+export function zones({ root = process.cwd(), like = null, sameStory = false, share: from = null, replace = [], apart = null, why = null, json = false, story = null, cache = path.join(root, '.cache', 'kitap'), log = console.log } = {}) {
   const index = zoneIndex({ root });
   if (from) { share({ root, index, from, replace, log }); return []; }
   if (replace.length) throw new Error('--replace goes with --share <story>/<zone id>');
   if (apart) { addApart({ root, index, pair: apart, why, log }); return []; }
-  const store = openCache(cache, { partial: !!like });
-  let all = withLand(index, store), against = null;
+  // --story <id>: the pairs of that story's zones alone, which measures only what can pair with them
+  if (story && like) throw new Error('--story and --like do not go together: --like compares one new zone with every zone');
+  const stories = [...storyFolders(path.join(root, 'content'), p => path.relative(root, p)).keys()];
+  if (story && !stories.includes(story)) throw new Error(`--story ${story}: no story of that name, the stories are ${stories.join(', ')}`);
+  const store = openCache(cache, { partial: !!like || !!story, root });
+  let all = withLand(index, store, { only: story ? nearStories(index, [story]) : null }), against = story ? all.filter(z => z.story === story) : null;
   if (like) {
     const feat = check(Zone, JSON.parse(fs.readFileSync(like, 'utf8')), like);
     const [z] = withLand([{ story: '(new)', id: path.basename(like, '.geojson'), file: path.resolve(like), family: feat.properties.family, name: english(feat.properties.name), clip: feat.properties.clip ?? null, geometry: feat.geometry }], store);
@@ -394,9 +425,8 @@ export function zones({ root = process.cwd(), like = null, sameStory = false, sh
   const found = comparePairs(all, { sameStory, against, store });
   store.save();
   const { kept, rest, stale } = sortApart(found, readApart(root), index);
+  // a script reads the object and no page: the review page draws the land around every pair, which takes minutes
   if (json) {
-    fs.mkdirSync(cache, { recursive: true });
-    fs.writeFileSync(path.join(cache, 'zones.html'), reviewPage([...rest, ...kept]));
     log(JSON.stringify({ pairs: rest.map(pairData), kept: kept.map(pairData), stale: stale.map(e => e.zones) }, null, 1));
     return rest;
   }
@@ -417,12 +447,8 @@ export function zones({ root = process.cwd(), like = null, sameStory = false, sh
 // them all.
 export function zonePairs({ root, cache, stories, log = null }) {
   const unread = [], index = zoneIndex({ root, onProblem: msg => unread.push(msg) });
-  let only = null;
-  if (stories) {
-    const boxes = index.filter(z => stories.includes(z.story)).map(z => turf.bbox(turf.feature(z.geometry)));
-    only = new Set(index.filter(z => stories.includes(z.story) || boxes.some(b => boxesMeet(b, turf.bbox(turf.feature(z.geometry))))));
-  }
-  const store = openCache(cache, { partial: !!stories }), all = withLand(index, store, { only, log });
+  const only = stories ? nearStories(index, stories) : null;
+  const store = openCache(cache, { partial: !!stories, root }), all = withLand(index, store, { only, log });
   const found = comparePairs(all, { store, against: stories ? all.filter(z => stories.includes(z.story)) : null });
   store.save();
   const { kept, rest, stale } = sortApart(found, readApart(root), index);

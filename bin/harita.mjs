@@ -8,7 +8,7 @@ import { check } from '@openbooknetwork/kitap';
 import engine, { patterns, zones, zoneOverlaps, coast } from '../src/index.mjs';
 
 const ENGINE_PATH = fileURLToPath(new URL('../src/index.mjs', import.meta.url));
-const USAGE = ' | harita zones [--json] [--like <file>] [--same-story] [--share <story>/<id> [--replace <story>/<id>]...] [--apart <zone> <zone> --why <text>] | harita patterns [--fix] | harita coast <country> <w> <s> <e> <n>';
+const USAGE = ' | harita zones [--json] [--story <id>] [--like <file>] [--same-story] [--share <story>/<id> [--replace <story>/<id>]...] [--apart <zone> <zone> --why <text>] | harita patterns [--fix] | harita coast <country> <w> <s> <e> <n>';
 // coast reads its numbers as they are, since parseArgs takes a western longitude such as -5.2 for a flag
 if (process.argv[2] === 'coast') {
   const [country, ...box] = process.argv.slice(3), nums = box.map(Number);
@@ -32,7 +32,7 @@ await run(process.argv.slice(2), {
       return true;
     }
     if (cmd === 'zones' && (opt.apart ? rest.length > 1 : lang)) { console.error(`${opt.apart ? 'harita zones --apart takes two zones' : 'harita zones takes no zone ids here: write --replace before each one'}`); process.exit(2); }
-    if (cmd === 'zones') { zones({ like: opt.like, share: opt.share, replace: opt.replace ?? [], sameStory: opt['same-story'], json: opt.json, apart: opt.apart ? [lang, rest[0]] : null, why: opt.why }); return true; }
+    if (cmd === 'zones') { zones({ like: opt.like, share: opt.share, replace: opt.replace ?? [], sameStory: opt['same-story'], json: opt.json, story: opt.story, apart: opt.apart ? [lang, rest[0]] : null, why: opt.why }); return true; }
     if (cmd === 'patterns') {
       const left = patterns({ fix: opt.fix, engine });
       if (left.length && !opt.fix) { console.log('run harita patterns --fix to write the suggested patterns into story.yaml'); process.exit(1); }
