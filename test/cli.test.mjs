@@ -72,6 +72,50 @@ test('coast prints the shore points inside a box, western longitudes included', 
   assert.match(r.stdout, /^\[-5\.\d{3},3[56]\.\d{3}\]/);
 });
 
+test('countries prints the names of the atlas, or the countries of a box', () => {
+  let r = run(os.tmpdir(), 'countries', '--json');
+  assert.equal(r.status, 0, r.stderr);
+  const { names, joined } = JSON.parse(r.stdout);
+  assert.ok(names.length > 200 && names.includes('Kazakhstan') && !names.includes('Baikonur'));
+  assert.deepEqual(names, [...names].sort());
+  assert.deepEqual(joined, { Baikonur: 'Kazakhstan' });
+  // a box round the cosmodrome, and one with a western longitude
+  r = run(os.tmpdir(), 'countries', '62', '45', '64', '47', '--json');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).within.map(c => c.name), ['Kazakhstan']);
+  r = run(os.tmpdir(), 'countries', '-25', '63', '-13', '67');
+  assert.match(r.stdout, /^with ground in the box: 1\n  Iceland  [\d,]+ km2\n/);
+  r = run(os.tmpdir(), 'countries', '64', '45', '62', '47');
+  assert.equal(r.status, 2);
+  assert.equal(r.stderr, 'usage: harita countries [<w> <s> <e> <n>] [--json]\n');
+});
+
+test('zones --check prints a line a fault and exits 1, or nothing and exits 0', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harita-cli-'));
+  fs.cpSync(EXAMPLE, root, { recursive: true });
+  let r = run(root, 'zones', '--check', '--story', 'settlement-of-iceland');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(r.stdout, '');
+  const file = path.join(root, 'content/settlement-of-iceland/pages/020-althing/zones/island.geojson');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"clip": ["Iceland"]', '"clip": ["Baikonur"]'));
+  r = run(root, 'zones', '--check', '--story', 'settlement-of-iceland');
+  assert.equal(r.status, 1);
+  const page = n => `content/settlement-of-iceland/pages/${n}/page.yaml: unknown zone "island"\n`;
+  assert.equal(r.stdout, 'content/settlement-of-iceland/pages/020-althing/zones/island.geojson: '
+    + 'clip country "Baikonur" is not in the story\'s countries: "Baikonur" is no country of the map: '
+    + 'its ground is part of "Kazakhstan". Write "Kazakhstan", '
+    + 'or leave the name out where "Kazakhstan" stands already\n'
+    // a file that is refused defines no zone, so each page that names it says so, as harita check does
+    + page('020-althing') + page('030-kristnitaka'));
+  // the check is of one story
+  r = run(root, 'zones', '--check');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^usage: harita zones --check --story <id>/);
+  r = run(root, 'zones', '--check', '--story', 'nowhere');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^error: content\/: "nowhere" is not a story folder/);
+});
+
 test('image writes a story image folder and prints its name, or the usage when the caption is missing', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harita-cli-'));
   fs.cpSync(EXAMPLE, root, { recursive: true });

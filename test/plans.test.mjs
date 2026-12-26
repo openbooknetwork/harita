@@ -57,3 +57,11 @@ test('coast lists the shore points of a country inside a box', () => {
   assert.ok(pieces.length && pieces.every(pts => pts.length));
   for (const [x, y] of pieces.flat()) assert.ok(x >= 12.3 && x <= 12.6 && y >= 37.8 && y <= 38.1);
 });
+
+test('coast reads the joined atlas: a joined name is told its host, and the host has no shore at the part', () => {
+  const told = /"Baikonur" is no country of the map: its ground is part of "Kazakhstan"/;
+  assert.throws(() => coast('Baikonur', [62, 45, 64, 47]), told);
+  assert.throws(() => coast('Persia', [44, 25, 63, 40]), /^Error: "Persia" is not a country name in Natural Earth$/);
+  // the box lies inside Kazakhstan, round the cosmodrome: the raw atlas has the hole's ring there
+  assert.deepEqual(coast('Kazakhstan', [62.5, 45.2, 64.5, 46.6]), []);
+});

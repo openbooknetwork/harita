@@ -24,6 +24,25 @@ Drawing rules that follow from this:
 - A page shows each family in one zone, see [Themes](content.md#themes).
 - The build fails when a zone is left with land outside the clip or overlaps another family by more than 1 km². It
   lists pieces under 50 km² so a stray sliver is visible next to the real islands.
+- A `clip` names countries of the story's `countries` list, by the names of harita's atlas, see
+  [Country names](content.md#country-names). Any other name stops the build. The build never reads one name as
+  another: a clip by "Baikonur" read as Kazakhstan would cut the zone to a country 400 times the size.
+
+## Check the zones before the pages
+
+`harita check <story>` needs a story with pages, and it cuts the zones, which takes minutes for a story of the whole
+world. `harita zones --check --story <id>` reads the zones alone, with the code the build reads them with:
+
+- `story.yaml`: its form, the family aliases, each name of `countries`, `land` and `labels`.
+- Each zone file in `shared/zones/` and in the page folders: its form, its family, its `clip` names, its id.
+- Each entry of a `zones.yaml`: the zone it names, its family, its `clip` names.
+- Each zone that a `page.yaml` or an `include.yaml` of the story names: that it exists, and, for a zone of
+  `content/shared/zones/`, its form, its family and its `clip` names. Nothing else of those two files is read.
+
+It prints a line for each fault and exits 1. It prints nothing and exits 0 where there is none. It cuts nothing, so it
+takes under a second, and it passes a story that has no page yet. A shared zone that no page, include or entry of
+the story names is not read. Overlaps, and land left outside a clip, are found only by `harita check`, which cuts.
+The same lines come from `zoneFaults({ root, story })`.
 
 ## Shared zones
 

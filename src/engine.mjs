@@ -9,13 +9,14 @@ import * as turf from '@turf/turf';
 import * as tc from 'topojson-client';
 import * as ts from 'topojson-server';
 import polylabel from 'polylabel';
-import { check, StoryMap, PageMap, Camera, Markers, Battle, Include, Zone, SharedZone, ZoneUses, Route, BattlePlan } from './schema.mjs';
+import { check, StoryMap, PageMap, Camera, Markers, Battle, Include, Route, BattlePlan } from './schema.mjs';
 import { alikePairs, describe } from './palette.mjs';
 import { coverage, packZones } from './coverage.mjs';
 import { terrainPlan, tileKeys, tileKey, cutTiles, openZoom } from './terrain.mjs';
 import { isBattle, isZone } from './folders.mjs';
+import { ID, ZONE_FOLDER_RULE, familyAliases, zoneDefs, countryFaults, listFaults } from './storyzones.mjs';
 import { boxesMeet } from './util.mjs';
-import { world, withoutLakes } from './world.mjs';
+import { world, withoutLakes, marginBox } from './world.mjs';
 import { zonePairs, describePair } from './zones.mjs';
 
 const PKG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,13 +24,10 @@ const require = createRequire(import.meta.url);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const exists = p => fs.existsSync(p);
 const listFiles = (p, ext) => exists(p) ? fs.readdirSync(p).filter(f => f.endsWith(ext)).sort() : [];
-// the .geojson files of a zones/ folder, in its subfolders too, which only order them
-const geojsonIn = p => exists(p) ? fs.readdirSync(p, { recursive: true }).filter(f => f.endsWith('.geojson') && !f.split(path.sep).some(x => x.startsWith('.'))).sort() : [];
 const km2 = f => turf.area(f) / 1e6;
 const intersect = (a, b) => turf.intersect(turf.featureCollection([a, b]));
 const difference = (a, b) => turf.difference(turf.featureCollection([a, b]));
 const idOf = name => name.replace(/^\d+-/, '');
-const ID = /^[a-z0-9][a-z0-9-]*$/;
 const LAND_SLOTS = 8;
 // the code and libraries the cleaned zones come from, part of each story's zone cache key
 const GEOMETRY_CODE = (() => { const crypto = require('crypto'); return crypto.createHash('sha256').update(['engine.mjs', 'coverage.mjs', 'world.mjs', 'lakes-10m.json'].map(f => fs.readFileSync(path.join(PKG, 'src', f), 'utf8')).concat(['@turf/turf', 'world-atlas', 'topojson-server', 'topojson-client'].map(m => require(m + '/package.json').version)).join('\n')).digest('hex'); })();
@@ -98,84 +96,22 @@ function readStory(story, ctx) {
   const { fail, rel, storyFile, log, where, T, langs, content } = ctx;
   const M = story.harita;
   if (M.hillshade) log(`  ${where}/story.yaml: the relief comes from elevation tiles now, remove the hillshade line and geo/${M.hillshade}`);
-  // a battle family takes the colours of the story family with its id, or with its id among the aliases
-  const aliasOf = {};
-  for (const [f, fam] of Object.entries(M.families)) for (const a of fam.aliases ?? []) {
-    if (M.families[a]) fail(storyFile, `family "${f}" has the alias "${a}", which is the id of another family`);
-    if (aliasOf[a]) fail(storyFile, `the alias "${a}" is on both "${aliasOf[a]}" and "${f}", keep it on one`);
-    aliasOf[a] = f;
-  }
-  const E = { map: M, zones: {}, routes: {}, markers: {}, battles: {}, definedIn: {}, families: { ...M.families }, aliasOf, zoneFiles: new Set(), zoneUses: [], zoneFolders: {}, battleCtx: {}, includes: [], pages: [] };
+  const E = { map: M, zones: {}, routes: {}, markers: {}, battles: {}, definedIn: {}, families: { ...M.families }, aliasOf: familyAliases(M, storyFile, fail), zoneFiles: new Set(), zoneUses: [], zoneFolders: {}, battleCtx: {}, includes: [], pages: [] };
   E.tally = M.tally ? { label: T(M.tally.label, 'tally.label'), note: M.tally.note ? T(M.tally.note, 'tally.note') : null } : null;
-  E.storyFamily = f => M.families[f] ? f : aliasOf[f] ?? null;
   const define = (table, id, value, file, kind, dir) => { if (table[id]) fail(file, `${kind} "${id}" is defined twice`); table[id] = value; E.definedIn[`${kind} ${id}`] = dir; };
   const battleLib = dir => ctx.library(dir, isBattle, ID, 'a battle folder is named in lowercase letters, digits and dashes, such as ankara-1402');
-  const zoneLib = dir => ctx.library(dir, isZone, ID, 'a zone folder is named in lowercase letters, digits and dashes, such as ottoman-1402');
+  const zoneLib = dir => ctx.library(dir, isZone, ID, ZONE_FOLDER_RULE);
   // the story scope's map side: no battle, the story's families and ids as they are
   Object.assign(ctx.storyScope, { battle: null, families: M.families, fam: f => f, maxZoom: M.max_zoom });
 
-  // --- shared zones: content/shared/zones/<id>/zone.geojson, read when a story first names one ---
-  const commonZones = path.join(content, 'shared', 'zones');
-  const sharedIds = () => zoneLib(commonZones);
-  const checkClip = (clip, at) => { for (const n of clip ?? []) if (!M.countries.includes(n)) fail(at, `clip country "${n}" is not in the countries of ${storyFile}`); };
-  // the folder as written: its outline, its name and its family before the story's aliases
-  const sharedZone = (id, at) => {
-    if (E.zoneFolders[id]) return E.zoneFolders[id].data;
-    if (!sharedIds().has(id)) fail(at, `unknown zone "${id}"`);
-    const dir = sharedIds().get(id), file = path.join(dir, 'zone.geojson'), feat = ctx.readJson(file, SharedZone);
-    const t = ctx.translatorFor({ defaultLang: feat.properties.default_language, dir, where: rel(file) });
-    const data = { family: feat.properties.family, name: t.tr(feat.properties.name, 'zone.name'), geometry: feat.geometry, clipNames: feat.properties.clip ?? null, file: rel(file), dir };
-    E.zoneFolders[id] = { id, dir: rel(dir), defaultLang: feat.properties.default_language, translator: t, data, used: false, kind: 'zone' };
-    return data;
-  };
-  // a shared zone's family is the story's family of that id or alias, for its colour and its place among the zones
-  const sharedFamily = d => E.storyFamily(d.family) ?? fail(d.file, `family "${d.family}" is not in ${storyFile}, give a family there the id or alias "${d.family}", or the zone a family of the story in zones.yaml`);
-  // a zone a page or an include names: the story's, else a shared one as it is
-  E.resolveZone = (id, at) => {
-    if (E.zoneFiles.has(id) && sharedIds().has(id)) fail(at, `zone "${id}" is in ${rel(E.definedIn[`zone ${id}`])} and in ${rel(sharedIds().get(id))}, keep one`);
-    if (E.zones[id]) return id;
-    const d = sharedZone(id, at);
-    checkClip(d.clipNames, d.file);
-    define(E.zones, id, { id, family: sharedFamily(d), name: d.name, geometry: d.geometry, clipNames: d.clipNames }, d.file, 'zone', d.dir);
-    E.zoneFolders[id].used = true;
-    return id;
-  };
-  // a zones.yaml entry: the outline of the zone it names, its own name and family where it gives them, and the clip
-  // the story chose for it, else the story's land
-  const resolving = [];
-  E.useZone = u => {
-    if (u.done) return E.zones[u.id];
-    if (resolving.includes(u.id)) fail(u.file, `zone "${u.id}" takes its outline from itself, through ${resolving.join(', ')}`);
-    resolving.push(u.id);
-    try {
-      const entry = u.zone !== u.id && E.zoneUses.find(x => x.id === u.zone);
-      const other = u.zone !== u.id && (entry ? E.useZone(entry) : E.zones[u.zone]);
-      const base = other || sharedZone(u.zone, u.file), shared = !other;
-      const family = u.family ? E.storyFamily(u.family) ?? fail(u.file, `zone "${u.id}" uses unknown family "${u.family}"`) : shared ? sharedFamily(base) : base.family;
-      checkClip(u.clip, u.file);
-      // a zone file or another entry of this id makes define report it twice
-      define(E.zones, u.id, { id: u.id, family, name: u.name ? T(u.name, `zones.${u.id}.name`) : base.name, geometry: base.geometry, clipNames: u.clip ?? null }, u.file, 'zone', u.dir);
-      if (shared && !u.name) E.zoneFolders[u.zone].used = true;
-      u.done = true;
-      return E.zones[u.id];
-    } finally { resolving.pop(); }
-  };
+  // --- zones: the story's files and zones.yaml entries, and the shared zones it names ---
+  const { readJson, readYaml, translatorFor } = ctx;
+  zoneDefs(E, { content, fail, rel, storyFile, T, define, zoneLib, readJson, readYaml, translatorFor });
 
   // --- zones, routes and markers one folder defines ---
   E.defineIn = (dir, s) => {
     const { attempt } = ctx;
-    const zoneDir = path.join(dir, 'zones');
-    if (!s.battle) for (const f of geojsonIn(zoneDir)) attempt(dir, () => {
-      const file = path.join(zoneDir, f), feat = ctx.readJson(file, Zone), id = feat.properties.id ?? idOf(path.basename(f, '.geojson'));
-      if (!M.families[feat.properties.family]) fail(rel(file), `unknown family "${feat.properties.family}"`);
-      for (const n of feat.properties.clip ?? []) if (!M.countries.includes(n)) fail(rel(file), `clip country "${n}" is not in the story's countries`);
-      define(E.zones, id, { id, family: feat.properties.family, name: T(feat.properties.name, `zones.${id}.name`), geometry: feat.geometry, clipNames: feat.properties.clip ?? null }, rel(file), 'zone', dir);
-      E.zoneFiles.add(id);
-    });
-    const usesFile = path.join(dir, 'zones.yaml');
-    if (!s.battle && exists(usesFile)) attempt(dir, () => {
-      for (const [id, u] of Object.entries(ctx.readYaml(usesFile, ZoneUses))) E.zoneUses.push({ id, ...u, file: rel(usesFile), dir });
-    });
+    if (!s.battle) E.defineZones(dir, attempt);
     for (const f of listFiles(path.join(dir, 'routes'), '.geojson')) attempt(dir, () => {
       const file = path.join(dir, 'routes', f), feat = ctx.readJson(file, Route), p = feat.properties, own = p.id ?? idOf(f.replace('.geojson', '')), id = s.ns(own);
       if (p.color && !s.families[p.color]) fail(rel(file), `route "${own}" uses unknown family "${p.color}"${s.battle ? ', add it to families in battle.yaml' : ''}`);
@@ -410,18 +346,23 @@ function useZones(zoneFile, lastFile) {
 function bundle(content, ctx) {
   const E = content.state, M = E.map, { pages, langs, T } = content, { log, fail, where, cache, hash, readCache, writeCache } = ctx;
   // a check that finds the zones cleaned as they stand has nothing to test: the build kept them only where none overlap
-  if (ctx.overlaps && readZones(zoneInputs(E, M, pages, ctx), readCache)) return null;
+  // the names of story.yaml are no part of the zones' key, so they are held before the cache is asked: a name the
+  // map lacks is a fault with the zones kept too
+  for (const line of countryFaults(M)) fail(where, line);
+  if (ctx.overlaps && readZones(zoneInputs(E, M, pages, ctx), readCache)) {
+    for (const line of listFaults(M)) fail(where, line);
+    return null;
+  }
   // borders are cut to the extent plus a margin, so a country with a long coastline elsewhere stays out of the bundle
-  const [ew, es, ee, en] = M.extent, margin = 5;
-  const clipBox = [Math.max(-180, ew - margin), Math.max(-90, es - margin), Math.min(180, ee + margin), Math.min(90, en + margin)];
+  const clipBox = marginBox(M.extent);
   // bboxClip leaves an empty polygon for every piece outside the box, which the geometry library refuses
   const clip = f => { const g = turf.bboxClip(f, clipBox).geometry, polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).filter(p => p.length && p[0].length >= 4); return polys.length === 1 ? turf.polygon(polys[0]).geometry : turf.multiPolygon(polys).geometry; };
   // the large lakes are cut out after the clip, so the map draws them as water and the zones' land clip leaves them out
   const countries = world().filter(f => M.countries.includes(f.properties.name))
     .map(f => ({ type: 'Feature', id: f.id, properties: { name: f.properties.name }, geometry: withoutLakes(clip(f)) }));
-  for (const n of M.countries) if (!countries.find(f => f.properties.name === n)) fail(where, `country "${n}" not in Natural Earth`);
   for (const f of countries) if (!f.geometry.coordinates.length) fail(where, `country "${f.properties.name}" lies outside the extent`);
-  const landParts = M.land.map(n => countries.find(f => f.properties.name === n) || fail(where, `land "${n}" is not in countries`));
+  for (const line of listFaults(M)) fail(where, line);
+  const landParts = M.land.map(n => countries.find(f => f.properties.name === n));
   const land = landParts.length > 1 ? turf.union(turf.featureCollection(landParts)) : landParts[0];
   const topo = ts.topology({ countries: { type: 'FeatureCollection', features: countries } }, 1e5);
   // tint: an index into the theme's land tints such that no two neighbours share one; most connected countries first
@@ -444,7 +385,6 @@ function bundle(content, ctx) {
   // the catalogue may leave out, else the country's name in the language. rank orders collisions, big first.
   let labels = null;
   if (M.labels?.countries) {
-    for (const n of [...Object.keys(M.labels.names), ...M.labels.hide]) if (!M.countries.includes(n)) fail(where, `labels name "${n}" is not in countries`);
     labels = countries.filter(f => !M.labels.hide.includes(f.properties.name)).map(f => {
       const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
       const biggest = polys.map(c => turf.polygon(c)).sort((a, b) => turf.area(b) - turf.area(a))[0];

@@ -71,10 +71,12 @@ A project without an asset store builds with `harita build --local-assets`.
 | `harita deploy` | puts `dist/` in the site's bucket |
 | `harita worktree <story>` | makes a git worktree for the story's branch and sets it up |
 | `harita zones` | finds zones of different stories that cover the same land |
+| `harita zones --check --story <story>` | checks a story's zones as the build reads them, before any page is drawn |
 | `harita patterns` | finds zone families whose colours look alike |
 | `harita coast` | prints the coast inside a box, for a battle plan |
+| `harita countries` | prints the country names of the map, or the countries of a box |
 
-The first nine are kitap's commands, run with the map engine. The last three are harita's own.
+The first ten are kitap's commands, run with the map engine. The last five are harita's own.
 
 ## Reference
 

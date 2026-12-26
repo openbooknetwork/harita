@@ -191,6 +191,39 @@ tally:                              # a figure shown on the map of every page, o
   note: Reconstructed from regional death rates (Benedictow 2021)   # optional
 ```
 
+### Country names
+
+`countries`, `land`, the names under `labels` and a zone's `clip` take the names of harita's atlas: Natural Earth at
+1:10m, with one change. Natural Earth draws the Baikonur cosmodrome as a country of its own, a hole in Kazakhstan.
+Harita joins it to Kazakhstan, so "Baikonur" is no name of the map and its ground is Kazakhstan's. A name the atlas
+lacks stops the build, and a joined name is told the country to write in its place.
+
+```
+harita countries                      # every name, a line each
+harita countries --json               # { "names": [...], "joined": { "Baikonur": "Kazakhstan" } }
+harita countries 25 35.6 44 42.6      # the countries of a box: west, south, east, north
+harita countries 25 35.6 44 42.6 --json
+```
+
+With a box it lists the countries with ground in it, each with that ground in km2, so that a base is told from a
+state. Then it lists those with ground only within five degrees of the box. The build still draws such a country
+where a story lists it, and stops on a listed country that lies beyond. `--json` gives `within` and `near`, each a
+list of `{ name, km2 }`. A box runs from west to east inside -180 to 180, as a story's `extent` does: one that
+crosses the date line is refused with the usage line and status 2.
+
+A script takes the same atlas from `@openbooknetwork/harita/world`, which loads no engine. It never opens the
+files of `world-atlas` itself: there Baikonur is still a country.
+
+| Export | Gives |
+|---|---|
+| `countryNames()` | every name, sorted |
+| `world()` | the countries as GeoJSON features; a ring that crosses the 180th meridian runs on past it |
+| `atlas()` | the countries as a TopoJSON topology, for the border two countries share, with `topojson.mesh` |
+| `countriesIn([w, s, e, n])` | `{ within, near }`, as the command gives them |
+| `noCountry(name)` | `null` for a country, else one line that says what to write |
+| `clipFault(names, countries)` | `null`, else the build's line for the first clip name that is not in `countries` |
+| `joinedNames()` | each joined name with its host |
+
 A labelled country shows its name in the reader's language: in English the Natural Earth name, in other languages the
 short name that Unicode CLDR, in Node's ICU data, gives its ISO code. A country without an ISO code, such as N.
 Cyprus, shows the Natural Earth name. The story's catalogue may give a country another name in one language, under

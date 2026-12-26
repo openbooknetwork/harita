@@ -9,11 +9,9 @@
 //   writePlan('pages/.../020-cannae-deployment', { emblem, markers, show, routes, bbox });
 import fs from 'fs';
 import path from 'path';
-import { createRequire } from 'module';
 import * as yaml from 'js-yaml';
 import * as tc from 'topojson-client';
-
-const require = createRequire(import.meta.url);
+import { atlas, noCountry } from './world.mjs';
 
 const r5 = x => Math.round(x * 1e5) / 1e5;
 
@@ -78,9 +76,10 @@ export function writePlan(story, pageDir, { emblem, markers, show = [], routes, 
 // The Natural Earth 10m coastline of a country inside a box [w, s, e, n], the coast the map draws, so a plan can
 // fit its water and walls to it. One list of [lon, lat] points per piece of the country that reaches into the box.
 export function coast(country, [w, s, e, n]) {
-  const world = require('world-atlas/countries-10m.json');
-  const f = tc.feature(world, world.objects.countries).features.find(f => f.properties.name === country);
-  if (!f) throw new Error(`"${country}" is not a country name in Natural Earth, as story.yaml's countries list spells them`);
+  // the engine's own atlas, so the coast is the one the map draws and a joined name is told its host
+  const g = atlas().objects.countries.geometries.find(g => g.properties.name === country);
+  if (!g) throw new Error(noCountry(country));
+  const f = tc.feature(atlas(), g);
   const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
   return polys.map(p => p[0].filter(([x, y]) => x >= w && x <= e && y >= s && y <= n)).filter(pts => pts.length);
 }

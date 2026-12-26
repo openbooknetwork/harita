@@ -204,4 +204,5 @@ comments.
 
 `harita coast <country> <w> <s> <e> <n>` prints the coast the map draws inside a box, as `[lon,lat]` points, so a
 plan's water and walls can follow it. The same list comes from `coast(country, [w, s, e, n])` in
-`@openbooknetwork/harita/plans`.
+`@openbooknetwork/harita/plans`. The country is a name of harita's atlas, see
+[Country names](content.md#country-names).

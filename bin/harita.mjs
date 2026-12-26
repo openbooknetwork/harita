@@ -1,14 +1,42 @@
 #!/usr/bin/env node
-// harita build | check | dev | i18n | image | image-candidates | rehash | upload | deploy | zones | patterns | coast,
-// run from a content project folder. The book's commands are kitap's, run with the map engine; zones, patterns and
-// coast are the map's.
+// harita build | check | dev | i18n | image | image-candidates | rehash | upload | deploy | zones | patterns | coast
+// | countries, run from a content project folder. The book's commands are kitap's, run with the map engine; zones,
+// patterns, coast and countries are the map's.
 import { fileURLToPath } from 'url';
-import { run } from '@openbooknetwork/kitap/cli';
-import { check } from '@openbooknetwork/kitap';
-import engine, { patterns, zones, zoneOverlaps, coast } from '../src/index.mjs';
+
+// countries is asked by other programs, once for each install and before any story stands, so it answers from the
+// atlas alone: the engine and the book's commands load below, for the commands that need them. It reads its numbers
+// as coast does.
+if (process.argv[2] === 'countries') {
+  const { countryNames, joinedNames, countriesIn } = await import('../src/world.mjs');
+  const args = process.argv.slice(3), json = args.includes('--json');
+  const nums = args.filter(a => a !== '--json').map(Number), [w, s, e, n] = nums;
+  const box = nums.length === 4 && nums.every(Number.isFinite)
+    && -180 <= w && w < e && e <= 180 && -90 <= s && s < n && n <= 90;
+  if (nums.length && !box) { console.error('usage: harita countries [<w> <s> <e> <n>] [--json]'); process.exit(2); }
+  if (!box) {
+    const names = countryNames(), joined = joinedNames();
+    const said = Object.entries(joined)
+      .map(([part, host]) => `${part}: no country of the map, its ground is part of ${host}`);
+    console.log(json ? JSON.stringify({ names, joined }) : [...names, ...said].join('\n'));
+    process.exit(0);
+  }
+  // a country the atlas draws as a line, or a rock at the edge, has ground and no whole km2 of it
+  const found = countriesIn(nums);
+  const line = c => `  ${c.name}  ${c.km2 >= 1 ? Math.round(c.km2).toLocaleString('en') : '<1'} km2`;
+  const round = list => list.map(c => ({ name: c.name, km2: Math.round(c.km2 * 1e3) / 1e3 }));
+  if (json) console.log(JSON.stringify({ box: nums, within: round(found.within), near: round(found.near) }));
+  else console.log([`with ground in the box: ${found.within.length}`, ...found.within.map(line),
+    `with ground only in the margin round it, which the build still draws: ${found.near.length}`,
+    ...found.near.map(line)].join('\n'));
+  process.exit(0);
+}
+const { run } = await import('@openbooknetwork/kitap/cli');
+const { check } = await import('@openbooknetwork/kitap');
+const { default: engine, patterns, zones, zoneOverlaps, zoneFaults, coast } = await import('../src/index.mjs');
 
 const ENGINE_PATH = fileURLToPath(new URL('../src/index.mjs', import.meta.url));
-const USAGE = ' | harita zones [--json] [--story <id>] [--like <file>] [--same-story] [--share <story>/<id> [--replace <story>/<id>]...] [--apart <zone> <zone> --why <text>] | harita patterns [--fix] | harita coast <country> <w> <s> <e> <n>';
+const USAGE = ' | harita zones --check --story <id> | harita zones [--json] [--story <id>] [--like <file>] [--same-story] [--share <story>/<id> [--replace <story>/<id>]...] [--apart <zone> <zone> --why <text>] | harita patterns [--fix] | harita coast <country> <w> <s> <e> <n> | harita countries [<w> <s> <e> <n>] [--json]';
 // coast reads its numbers as they are, since parseArgs takes a western longitude such as -5.2 for a flag
 if (process.argv[2] === 'coast') {
   const [country, ...box] = process.argv.slice(3), nums = box.map(Number);
@@ -29,6 +57,14 @@ await run(process.argv.slice(2), {
       for (const m of problems) console.log(m);
       console.log(problems.length ? `${problems.length} problem${problems.length === 1 ? '' : 's'}` : 'ok');
       process.exitCode = problems.length ? 1 : 0;
+      return true;
+    }
+    // the zones of one story as the build reads them, with nothing cut: a line a fault, and nothing where there is none
+    if (cmd === 'zones' && opt.check) {
+      if (!opt.story || lang) { console.error('usage: harita zones --check --story <id>'); process.exit(2); }
+      const faults = zoneFaults({ story: opt.story });
+      for (const m of faults) console.log(m);
+      process.exitCode = faults.length ? 1 : 0;
       return true;
     }
     if (cmd === 'zones' && (opt.apart ? rest.length > 1 : lang)) { console.error(`${opt.apart ? 'harita zones --apart takes two zones' : 'harita zones takes no zone ids here: write --replace before each one'}`); process.exit(2); }
