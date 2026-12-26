@@ -121,6 +121,15 @@ test('the countries of a box are those with ground in it, then those in the marg
   assert.ok(Math.abs(within[0].km2 - whole) < 1, 'the box is all ground, the cosmodrome too');
   assert.deepEqual(near.map(c => c.name), ['Russia', 'Tajikistan', 'Turkmenistan', 'Uzbekistan']);
   assert.deepEqual(marginBox([-178, -88, 178, 88]), [-180, -90, 180, 90]);
+  // the atlas draws the Vatican as a polygon of no area: it has ground in a box round Rome, of 0 km2
+  const rome = countriesIn([12.3, 41.8, 12.6, 42.0]);
+  assert.deepEqual(rome.within.map(c => c.name), ['Italy', 'Vatican']);
+  assert.equal(rome.within[1].km2, 0);
+  // and in the margin of a box that lies beside it
+  const beside = countriesIn([13, 41.8, 13.2, 42.0]).near;
+  assert.deepEqual(beside.find(c => c.name === 'Vatican'), { name: 'Vatican', km2: 0 });
+  // a country wholly outside the box and its margin is in neither list
+  for (const list of [rome.within, rome.near]) assert.ok(!list.some(c => c.name === 'Iceland' || c.name === 'Greece'));
 });
 
 test('only world.mjs opens the countries atlas', () => {

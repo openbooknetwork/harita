@@ -72,17 +72,18 @@ export const marginBox = ([w, s, e, n]) =>
   [Math.max(-180, w - MARGIN), Math.max(-90, s - MARGIN), Math.min(180, e + MARGIN), Math.min(90, n + MARGIN)];
 export function countriesIn([w, s, e, n]) {
   const wide = marginBox([w, s, e, n]);
-  // the ground of a country inside a box, cut as the build cuts it; bboxClip leaves empty pieces, which have no area
+  // The ground of a country inside a box, cut as the build cuts it, or null where the clip leaves no polygon: bboxClip
+  // leaves empty pieces. 0 is ground too: the atlas draws the Vatican as a polygon of no area, and it is still listed.
   const ground = (f, box) => {
     const g = turf.bboxClip(f, box).geometry;
     const polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).filter(p => p.length && p[0].length >= 4);
-    return polys.length ? turf.area(turf.multiPolygon(polys)) / 1e6 : 0;
+    return polys.length ? turf.area(turf.multiPolygon(polys)) / 1e6 : null;
   };
   const within = [], near = [];
   for (const f of world()) {
     if (!f.geometry || !meets(turf.bbox(f), wide)) continue;
-    const name = f.properties.name, inside = ground(f, [w, s, e, n]), around = inside ? 0 : ground(f, wide);
-    if (inside) within.push({ name, km2: inside }); else if (around) near.push({ name, km2: around });
+    const name = f.properties.name, inside = ground(f, [w, s, e, n]), around = inside === null ? ground(f, wide) : null;
+    if (inside !== null) within.push({ name, km2: inside }); else if (around !== null) near.push({ name, km2: around });
   }
   const byName = (a, b) => a.name < b.name ? -1 : 1;
   return { within: within.sort(byName), near: near.sort(byName) };
