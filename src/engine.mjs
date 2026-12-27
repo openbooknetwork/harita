@@ -353,6 +353,19 @@ function bundle(content, ctx) {
     for (const line of listFaults(M)) fail(where, line);
     return null;
   }
+  // The text of a country's label per language: the override from story.yaml, else the story catalogue's
+  // labels.<Natural Earth name>, a name the catalogue may leave out, else the country's name in the language.
+  const labelText = f => {
+    const name = f.properties.name, own = M.labels.names[name] ? null : T(name, `labels.${name}`, { shared: true });
+    return own ? Object.fromEntries(langs.map(l => [l, own[l] !== name ? own[l] : countryName(f, l)])) : T(M.labels.names[name], `labels.${name}`);
+  };
+  // A strings build, as kitap i18n asks for: the labels are the only strings of the bundle, and they follow from the
+  // names alone, in the atlas's order as below. No border is cut, no land joined, no zone cleaned, no file written.
+  if (ctx.strings) {
+    for (const line of listFaults(M)) fail(where, line);
+    if (M.labels?.countries) world().filter(f => M.countries.includes(f.properties.name) && !M.labels.hide.includes(f.properties.name)).forEach(labelText);
+    return null;
+  }
   // borders are cut to the extent plus a margin, so a country with a long coastline elsewhere stays out of the bundle
   const clipBox = marginBox(M.extent);
   // bboxClip leaves an empty polygon for every piece outside the box, which the geometry library refuses
@@ -381,17 +394,14 @@ function bundle(content, ctx) {
   }
 
   // --- country labels: one point per country at the pole of inaccessibility of its largest visible piece ---
-  // The text per language is the override from story.yaml, else the story catalogue's labels.<Natural Earth name>, a name
-  // the catalogue may leave out, else the country's name in the language. rank orders collisions, big first.
+  // rank orders collisions, big first.
   let labels = null;
   if (M.labels?.countries) {
     labels = countries.filter(f => !M.labels.hide.includes(f.properties.name)).map(f => {
       const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
       const biggest = polys.map(c => turf.polygon(c)).sort((a, b) => turf.area(b) - turf.area(a))[0];
       const [x, y] = polylabel(biggest.geometry.coordinates, 0.01);
-      const name = f.properties.name, own = M.labels.names[name] ? null : T(name, `labels.${name}`, { shared: true });
-      const text = own ? Object.fromEntries(langs.map(l => [l, own[l] !== name ? own[l] : countryName(f, l)])) : T(M.labels.names[name], `labels.${name}`);
-      return { type: 'Feature', properties: { ...text, rank: -Math.round(km2(f)) }, geometry: { type: 'Point', coordinates: [+x.toFixed(3), +y.toFixed(3)] } };
+      return { type: 'Feature', properties: { ...labelText(f), rank: -Math.round(km2(f)) }, geometry: { type: 'Point', coordinates: [+x.toFixed(3), +y.toFixed(3)] } };
     });
   }
 
