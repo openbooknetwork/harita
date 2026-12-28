@@ -31,7 +31,7 @@
     ".": "./src/index.mjs",
     "./schema": "./src/schema.mjs",
     "./plans": "./src/plans.mjs",
-    "./world": "./src/world.mjs",
+    "./world": "./src/countries.mjs",
     "./worker": "./src/worker.mjs",
     "./package.json": "./package.json"
   },

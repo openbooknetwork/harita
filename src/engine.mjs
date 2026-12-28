@@ -11,12 +11,12 @@ import * as ts from 'topojson-server';
 import polylabel from 'polylabel';
 import { check, StoryMap, PageMap, Camera, Markers, Battle, Include, Route, BattlePlan } from './schema.mjs';
 import { alikePairs, describe } from './palette.mjs';
-import { coverage, packZones } from './coverage.mjs';
+import { packZones } from './pack.mjs';
+import { GEOMETRY_CODE, km2, cutLand, zoneRules, cleanZones } from './clean.mjs';
 import { terrainPlan, tileKeys, tileKey, cutTiles, openZoom } from './terrain.mjs';
 import { isBattle, isZone } from './folders.mjs';
 import { ID, ZONE_FOLDER_RULE, familyAliases, zoneDefs, countryFaults, listFaults } from './storyzones.mjs';
-import { boxesMeet } from './util.mjs';
-import { world, withoutLakes, marginBox } from './world.mjs';
+import { world } from './world.mjs';
 import { zonePairs, describePair } from './zones.mjs';
 
 const PKG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,13 +24,16 @@ const require = createRequire(import.meta.url);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const exists = p => fs.existsSync(p);
 const listFiles = (p, ext) => exists(p) ? fs.readdirSync(p).filter(f => f.endsWith(ext)).sort() : [];
-const km2 = f => turf.area(f) / 1e6;
-const intersect = (a, b) => turf.intersect(turf.featureCollection([a, b]));
-const difference = (a, b) => turf.difference(turf.featureCollection([a, b]));
 const idOf = name => name.replace(/^\d+-/, '');
 const LAND_SLOTS = 8;
-// the code and libraries the cleaned zones come from, part of each story's zone cache key
-const GEOMETRY_CODE = (() => { const crypto = require('crypto'); return crypto.createHash('sha256').update(['engine.mjs', 'coverage.mjs', 'world.mjs', 'lakes-10m.json'].map(f => fs.readFileSync(path.join(PKG, 'src', f), 'utf8')).concat(['@turf/turf', 'world-atlas', 'topojson-server', 'topojson-client'].map(m => require(m + '/package.json').version)).join('\n')).digest('hex'); })();
+// The code and libraries the cleaned zones come from are part of each story's zone cache key: GEOMETRY_CODE, which
+// clean.mjs makes. 0.20.2 hashed this whole file into it, and 0.20.3 moved the cleaning to clean.mjs with no change to
+// a shape, so while the code is as 0.20.3 released it (NOW) the key keeps the code of 0.20.2 (WAS), and the zones a
+// book has saved stay good. The first change to a hashed file or library ends that by itself. Then remove WAS, NOW
+// and the test of NOW in test/clean.test.mjs.
+const WAS = 'c8bc905f27a12dd9465ef3e866103e626e38ceeca27255972c1278a6c89f5b23';
+export const NOW = '5344964f959de744d6def687fa9793294493d2f7bcef533f28e71f06300aabfa';
+const CODE = GEOMETRY_CODE === NOW ? WAS : GEOMETRY_CODE;
 // Marker icons come from Lucide; the names the first stories used before map onto it
 const LEGACY_ICONS = { congress: 'users', scroll: 'scroll-text', building: 'landmark' };
 
@@ -64,31 +67,6 @@ function emblemFor(root, spec, where, { families, fam = f => f, T, pid, fail }) 
     delete p.name;
   }
   return { fc, names };
-}
-
-// Zones as drawn into the shapes the map shows: trimmed, rounded, clipped to land, checked for overlaps between
-// families that share a page. Returns { id: Feature } and the lines it logged.
-// clash(line) takes each overlap in place of fail, so a check lists them all.
-function cleanZones({ ordered, prio, together, smoothing, where, log, fail, clash = null }) {
-  const shapes = coverage({ zones: ordered, prio, together, smoothing, fail, where, intersect, difference });
-  const lines = [], say = l => { lines.push(l); log(l); };
-  const box = Object.fromEntries(ordered.map(z => [z.id, turf.bbox(shapes[z.id])]));
-  for (const z of ordered) {
-    for (const h of ordered) {
-      if (h.family === z.family || h.id <= z.id || !together(z.id, h.id) || !boxesMeet(box[z.id], box[h.id])) continue;
-      const o = intersect(shapes[z.id], shapes[h.id]);
-      if (o && km2(o) > 1) { const line = `zones "${z.id}" and "${h.id}" overlap by ${km2(o).toFixed(1)} km2`; clash ? clash(`${where}: ${line}`) : fail(where, line); }
-    }
-    // pieces under 1 km2 are clip noise and go; small islands remain and are listed so a sliver stands out
-    if (shapes[z.id].geometry.type === 'MultiPolygon') {
-      const kept = shapes[z.id].geometry.coordinates.filter(c => km2(turf.polygon(c)) >= 1);
-      shapes[z.id] = kept.length === 1 ? turf.polygon(kept[0]) : turf.multiPolygon(kept);
-      const small = kept.map(c => km2(turf.polygon(c))).filter(a => a < 50).map(a => a.toFixed(0));
-      if (small.length) say(`  zone ${z.id}: small pieces of ${small.join(', ')} km2, islands or slivers`);
-    }
-    say(`  zone ${z.id}: ${Math.round(km2(shapes[z.id])).toLocaleString('en')} km2`);
-  }
-  return { shapes, lines };
 }
 
 // --- reading a story: the map's tables, filled as kitap walks the story's folders and pages ---
@@ -308,19 +286,11 @@ function countryName(f, lang) {
 // --- the map bundle: borders, land, labels, the cleaned zones and the terrain plan ---
 // the keys of the bundle that go to the story's base part, which the map asks for as host.part('base')
 export const DEFERRED = ['topo', 'land', 'zoneShapes', 'labels'];
-// What the cleaned zones of a story follow from, and where the build keeps them: zones only trim and overlap check
-// against zones that share a page with them, so a 1915 beachhead never cuts a hole in a 1919 occupation zone.
+// The rules and the key of a story's cleaned zones, which clean.mjs makes, and where the build keeps them.
 function zoneInputs(E, M, pages, { where, cache, hash }) {
-  const pageZones = pages.map(pg => pg.harita.zones);
-  const pairs = new Set(pageZones.flatMap(zs => zs.flatMap(a => zs.map(b => a + ' ' + b))));
-  const together = (a, b) => pairs.has(a + ' ' + b);
-  const prio = f => M.families[f].priority;
-  const ordered = Object.values(E.zones).sort((a, b) => prio(a.family) - prio(b.family));
-  // the cleaned shapes follow from these inputs alone, so a build that leaves them as they were reads the cache
-  const zoneKey = hash({ code: GEOMETRY_CODE, extent: M.extent, land: M.land, smoothing: M.smoothing, pages: pageZones,
-    prio: Object.fromEntries(Object.keys(M.families).map(f => [f, prio(f)])), zones: ordered.map(z => [z.id, z.family, z.clipNames, z.geometry]) });
+  const rules = zoneRules(E.zones, M, pages, hash, CODE), { zoneKey } = rules;
   const folder = path.join(cache, 'stories', path.basename(where));
-  return { together, prio, ordered, zoneKey, zoneFile: path.join(folder, `zones-${String(zoneKey).slice(0, 20)}.json`), lastFile: path.join(folder, 'zones.json') };
+  return { rules, zoneKey, zoneFile: path.join(folder, `zones-${String(zoneKey).slice(0, 20)}.json`), lastFile: path.join(folder, 'zones.json') };
 }
 
 // The cleaned zones are kept in a file for each state of the inputs, so two checks at once of a story in two states
@@ -366,17 +336,12 @@ function bundle(content, ctx) {
     if (M.labels?.countries) world().filter(f => M.countries.includes(f.properties.name) && !M.labels.hide.includes(f.properties.name)).forEach(labelText);
     return null;
   }
-  // borders are cut to the extent plus a margin, so a country with a long coastline elsewhere stays out of the bundle
-  const clipBox = marginBox(M.extent);
-  // bboxClip leaves an empty polygon for every piece outside the box, which the geometry library refuses
-  const clip = f => { const g = turf.bboxClip(f, clipBox).geometry, polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).filter(p => p.length && p[0].length >= 4); return polys.length === 1 ? turf.polygon(polys[0]).geometry : turf.multiPolygon(polys).geometry; };
-  // the large lakes are cut out after the clip, so the map draws them as water and the zones' land clip leaves them out
-  const countries = world().filter(f => M.countries.includes(f.properties.name))
-    .map(f => ({ type: 'Feature', id: f.id, properties: { name: f.properties.name }, geometry: withoutLakes(clip(f)) }));
-  for (const f of countries) if (!f.geometry.coordinates.length) fail(where, `country "${f.properties.name}" lies outside the extent`);
-  for (const line of listFaults(M)) fail(where, line);
-  const landParts = M.land.map(n => countries.find(f => f.properties.name === n));
-  const land = landParts.length > 1 ? turf.union(turf.featureCollection(landParts)) : landParts[0];
+  // the countries cut to the extent, with the lakes out, then the land and what each zone is clipped to: clean.mjs
+  // makes them, and keeps the zones' clips. The faults come between the cut and the join, as clean.mjs says.
+  const { countries, land } = cutLand(M, E.zones, countries => {
+    for (const f of countries) if (!f.geometry.coordinates.length) fail(where, `country "${f.properties.name}" lies outside the extent`);
+    for (const line of listFaults(M)) fail(where, line);
+  });
   const topo = ts.topology({ countries: { type: 'FeatureCollection', features: countries } }, 1e5);
   // tint: an index into the theme's land tints such that no two neighbours share one; most connected countries first
   const geoms = topo.objects.countries.geometries, near = tc.neighbors(geoms);
@@ -405,16 +370,10 @@ function bundle(content, ctx) {
     });
   }
 
-  // each zone is clipped to the land, or to the countries its clip names
-  for (const z of Object.values(E.zones)) {
-    const parts = (z.clipNames ?? []).map(n => countries.find(f => f.properties.name === n));
-    z.clip = !parts.length ? land : parts.length > 1 ? turf.union(turf.featureCollection(parts)) : parts[0];
-  }
-
   // --- clean zones: trim by family priority, round the shared boundaries once, clip to land, validate ---
   // zones only trim and overlap check against zones that share a page with them, so a 1915 beachhead
   // never cuts a hole in a 1919 occupation zone
-  const inputs = zoneInputs(E, M, pages, ctx), { together, prio, ordered, zoneKey, zoneFile, lastFile } = inputs;
+  const inputs = zoneInputs(E, M, pages, ctx), { rules, zoneKey, zoneFile, lastFile } = inputs;
   const cached = readZones(inputs, readCache);
   let shapes, zoneLines;
   if (cached) {
@@ -423,12 +382,12 @@ function bundle(content, ctx) {
   } else {
     // ctx.overlaps is the list a check hands in: each overlap goes on it, and the shapes are kept only where there is none
     const clashes = ctx.overlaps ?? null;
-    ({ shapes, lines: zoneLines } = cleanZones({ ordered, prio, together, smoothing: M.smoothing, where, log, fail, clash: clashes && (line => clashes.push(line)) }));
+    ({ shapes, lines: zoneLines } = cleanZones(rules, { where, log, fail, clash: clashes && (line => clashes.push(line)) }));
     if (!clashes?.length) { writeCache(zoneFile, { key: zoneKey, shapes, lines: zoneLines }); useZones(zoneFile, lastFile); }
   }
   // a check reads the zones as the build cleans them and goes no further
   if (ctx.overlaps) return null;
-  const zones = Object.fromEntries(ordered.map(z => [z.id, { ...z, feature: shapes[z.id] }]));
+  const zones = Object.fromEntries(rules.ordered.map(z => [z.id, { ...z, feature: shapes[z.id] }]));
   // the closest view each zone opens at sets the detail its outline keeps
   const zoneZoom = {};
   for (const pg of pages) for (const z of pg.harita.zones) zoneZoom[z] = Math.max(zoneZoom[z] ?? 0, openZoom(pg.harita.bbox));

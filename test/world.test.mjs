@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url';
 import * as turf from '@turf/turf';
 import * as tc from 'topojson-client';
 import { world, withoutLakes, unwrap, join, atlas, countryNames, joinedNames, noCountry, clipFault, countriesIn,
-  marginBox } from '../src/world.mjs';
+  marginBox } from '../src/countries.mjs';
 
 test('withoutLakes cuts the large lakes out of the land, the small ones stay land', () => {
   const clipped = name => turf.bboxClip(world().find(f => f.properties.name === name), [135.5, 34.8, 136.6, 35.7]).geometry;

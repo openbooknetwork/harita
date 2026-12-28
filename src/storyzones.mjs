@@ -8,7 +8,7 @@ import yaml from 'js-yaml';
 import { check, Zone, SharedZone, ZoneUses, Story, liftStory } from './schema.mjs';
 import { libraryItems, storyFolders, isZone } from './folders.mjs';
 import { idOf, listDirs } from './util.mjs';
-import { noCountry, clipFault } from './world.mjs';
+import { noCountry, clipFault } from './countries.mjs';
 
 export const ID = /^[a-z0-9][a-z0-9-]*$/;
 export const ZONE_FOLDER_RULE = 'a zone folder is named in lowercase letters, digits and dashes, such as ottoman-1402';

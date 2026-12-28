@@ -11,7 +11,7 @@ import fs from 'fs';
 import path from 'path';
 import * as yaml from 'js-yaml';
 import * as tc from 'topojson-client';
-import { atlas, noCountry } from './world.mjs';
+import { atlas, noCountry } from './countries.mjs';
 
 const r5 = x => Math.round(x * 1e5) / 1e5;
 

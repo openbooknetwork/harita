@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url';
 import { check } from './_kitap.mjs';
 import { zoneFaults } from '../src/storyzones.mjs';
 import { zoneOverlaps } from '../src/overlaps.mjs';
-import { noCountry } from '../src/world.mjs';
+import { noCountry } from '../src/countries.mjs';
 
 const EXAMPLE = fileURLToPath(new URL('../example/', import.meta.url));
 const ID = 'settlement-of-iceland', STORY = `content/${ID}`;

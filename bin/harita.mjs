@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url';
 // atlas alone: the engine and the book's commands load below, for the commands that need them. It reads its numbers
 // as coast does.
 if (process.argv[2] === 'countries') {
-  const { countryNames, joinedNames, countriesIn } = await import('../src/world.mjs');
+  const { countryNames, joinedNames, countriesIn } = await import('../src/countries.mjs');
   const args = process.argv.slice(3), json = args.includes('--json');
   const nums = args.filter(a => a !== '--json').map(Number), [w, s, e, n] = nums;
   const box = nums.length === 4 && nums.every(Number.isFinite)

@@ -1,5 +1,7 @@
 // Natural Earth countries at 1:10m, the borders and land every story and the zone comparison draw on. This file is
 // the one reader of the countries atlas: the engine, its commands and a book's scripts take the countries from here.
+// The key of a story's cleaned zones holds a hash of this file, see clean.mjs, so it holds what shapes the land and
+// nothing else: the names, the listings and the texts of their faults are in countries.mjs.
 import fs from 'fs';
 import { createRequire } from 'module';
 import * as turf from '@turf/turf';
@@ -11,7 +13,7 @@ const require = createRequire(import.meta.url);
 const atlases = {}, worldFeatures = {};
 // Natural Earth draws the cosmodrome Kazakhstan leases to Russia as a country of its own, a hole in Kazakhstan.
 // It joins the country around it, so a story's land and borders show the steppe whole.
-const PART_OF = { Baikonur: 'Kazakhstan' };
+export const PART_OF = Object.freeze({ Baikonur: 'Kazakhstan' });
 // A countries topology with each name of partOf joined to its host: the part leaves the list, and the host's arcs
 // become the two merged, so the border between them is in no shape and in no mesh. It is pure, and the one place
 // that joins: a reader that opens the raw file sees the part as a country and must then know of every join.
@@ -41,53 +43,10 @@ export const world = (scale = '10m') => worldFeatures[scale] ??= atlas(scale).ob
   const f = tc.feature(atlas(scale), g);
   return { ...f, geometry: f.geometry && unwrap(f.geometry) };
 });
-// every name a story may write in countries, land and a zone's clip, sorted
-export const countryNames = (scale = '10m') =>
-  atlas(scale).objects.countries.geometries.map(g => g.properties.name).sort();
-// each joined name with its host, for a tool that tells a writer where a name went
-export const joinedNames = () => ({ ...PART_OF });
-// null for a country of the map, else one line that says what to write in the name's place. A joined name is told its
-// host: its ground is on the map, so "not in Natural Earth" would send the writer to look for a spelling.
-let known = null;
-export function noCountry(name) {
-  if ((known ??= new Set(countryNames())).has(name)) return null;
-  if (!Object.hasOwn(PART_OF, name)) return `"${name}" is not a country name in Natural Earth`;
-  const host = PART_OF[name];
-  return `"${name}" is no country of the map: its ground is part of "${host}". `
-    + `Write "${host}", or leave the name out where "${host}" stands already`;
-}
-// The fault of a zone's clip, or null: the first name that is not among the story's countries. It is refused and
-// never rewritten: a clip by a joined name read as its host would cut the zone to a country many times the size.
-// storyFile names the story in the line, for a clip written in a file that is not the story's own.
-export function clipFault(names, countries, storyFile = null) {
-  const n = (names ?? []).find(n => !countries.includes(n));
-  const hint = n === undefined ? null : noCountry(n);
-  const list = storyFile ? `the countries of ${storyFile}` : "the story's countries";
-  return n === undefined ? null : `clip country "${n}" is not in ${list}${hint ? `: ${hint}` : ''}`;
-}
-// The countries of a box [w, s, e, n], each with its ground there in km2: `within` has ground in the box, `near`
-// only in the margin round it, where the build still draws a country a story lists and beyond which it refuses it.
+// The margin round a story's extent: the build still draws a country with ground there, and refuses one beyond it.
 const MARGIN = 5;
 export const marginBox = ([w, s, e, n]) =>
   [Math.max(-180, w - MARGIN), Math.max(-90, s - MARGIN), Math.min(180, e + MARGIN), Math.min(90, n + MARGIN)];
-export function countriesIn([w, s, e, n]) {
-  const wide = marginBox([w, s, e, n]);
-  // The ground of a country inside a box, cut as the build cuts it, or null where the clip leaves no polygon: bboxClip
-  // leaves empty pieces. 0 is ground too: the atlas draws the Vatican as a polygon of no area, and it is still listed.
-  const ground = (f, box) => {
-    const g = turf.bboxClip(f, box).geometry;
-    const polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).filter(p => p.length && p[0].length >= 4);
-    return polys.length ? turf.area(turf.multiPolygon(polys)) / 1e6 : null;
-  };
-  const within = [], near = [];
-  for (const f of world()) {
-    if (!f.geometry || !meets(turf.bbox(f), wide)) continue;
-    const name = f.properties.name, inside = ground(f, [w, s, e, n]), around = inside === null ? ground(f, wide) : null;
-    if (inside !== null) within.push({ name, km2: inside }); else if (around !== null) near.push({ name, km2: around });
-  }
-  const byName = (a, b) => a.name < b.name ? -1 : 1;
-  return { within: within.sort(byName), near: near.sort(byName) };
-}
 // Natural Earth draws the lakes inside a country as its land, the Caspian alone as water. withoutLakes cuts the large
 // lakes out of a piece of land, so the map shows them as water as it does the sea, a zone clipped to land leaves them
 // out, and so does the zone comparison. A whole country at 1:10m takes seconds to cut, so the callers cut the piece
