@@ -894,38 +894,64 @@ legend.addEventListener('mouseleave', () => { if (canHover.matches) clearHighlig
 legend.addEventListener('focusin', e => { const h = legendTarget(e); if (h) setHighlight(h[0], h[1], null, false); });
 legend.addEventListener('focusout', e => { if (!legend.contains(e.relatedTarget)) clearHighlight(); });
 legend.addEventListener('click', e => { const h = legendTarget(e); if (!h || canHover.matches) return; setHighlight(h[0], h[1], null); document.body.classList.remove('legend-open'); });
-// ---------- the tally: the story's figure by the page's date, in a box at the top of the map ----------
-// Only the parts that change are written, so a screen reader reads the new figure alone.
-const TL = { box: null };
+// ---------- the tally: the story's figures by the page's date, in a box at the top of the map ----------
+// tally-write: test/build.test.mjs runs the lines up to the next mark by themselves
+// A figure or a range from low to high, for the page's language: "12–20 million". Compact words are left out where a
+// range would share one between ends it does not fit, "150–1 thousand" or "5000-9000万", and for a currency, which
+// has no long ones.
+function writeFigure([low, high], { currency, digits = 2 }, language){
+  const full = currency || low > 0 && low < 1e4 || high > 0 && high < 1e4;
+  const f = new Intl.NumberFormat(language, { maximumSignificantDigits: digits, ...(currency ? { style: 'currency', currency } : {}), ...(full ? {} : { notation: 'compact', compactDisplay: 'long' }) });
+  return low === high ? f.format(low) : f.formatRange(low, high);
+}
+// tally-write end
+// a story of one figure ships it bare, and its pages one range
+const TALLY = H.tally ? H.tally.figures ?? [H.tally] : [];
+const tallyOf = page => { const all = H.tally.figures ? page.tally ?? [] : [page.tally]; return TALLY.map((f, k) => all[k] && all[k][1] > 0 ? writeFigure(all[k], f, lang()) : null); };
+// The box holds a row per figure, a sign that there is more, and the panel the sign opens: the notes, and on a phone
+// the figures the box has no room for. Only the parts that change are written, so a screen reader reads those alone.
+const TL = { box: null, rows: [], items: [], sign: null };
 function tallyInit(){
-  if (!H.tally) return;
-  const box = TL.box = document.createElement('div'); box.className = 'tally'; box.hidden = true; box.setAttribute('aria-live', 'polite');
-  box.innerHTML = '<span class="tl-label"><span class="tl-name"></span>' + (H.tally.note ? `<span class="tl-info" role="img">${ICONS.info}</span>` : '') + '</span><b class="tl-figure"></b>'
-    + (H.tally.note ? '<small class="tl-note" id="tally-note" role="tooltip"></small>' : '');
-  // the note is a tooltip: a pointer that hovers shows it by CSS, and so does the Tab key; a tap opens and closes it
-  if (H.tally.note) {
-    box.classList.add('has-note'); box.tabIndex = 0; box.setAttribute('aria-describedby', 'tally-note');
-    box.addEventListener('click', () => { if (!canHover.matches) box.classList.toggle('open'); });
-    box.addEventListener('keydown', e => { if (e.key === 'Escape') { box.classList.remove('open'); box.blur(); } else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); box.classList.toggle('open'); } });
-    document.addEventListener('pointerdown', e => { if (!box.contains(e.target)) box.classList.remove('open'); });
-  }
+  if (!TALLY.length) return;
+  const box = TL.box = document.createElement('div'); box.className = 'tally'; box.hidden = true; box.classList.toggle('several', TALLY.length > 1);
+  box.innerHTML = `<div class="tl-rows" aria-live="polite">${TALLY.map(() => '<div class="tl-row" aria-atomic="true"><span class="tl-label"></span> <b class="tl-figure"></b></div>').join('')}</div>`
+    + `<button type="button" class="tl-sign" aria-expanded="false" aria-controls="tally-panel"><span class="tl-info">${ICONS.info}</span><span class="tl-more"><span></span>${ICONS['chevron-right']}</span></button>`
+    + `<div class="tl-panel" id="tally-panel">${TALLY.map(() => '<div class="tl-item"><span class="tl-label"></span> <b class="tl-figure"></b><small class="tl-note"></small></div>').join('')}</div>`;
+  TL.rows = [...box.querySelectorAll('.tl-row')]; TL.items = [...box.querySelectorAll('.tl-item')];
+  const sign = TL.sign = box.querySelector('.tl-sign'), panel = box.querySelector('.tl-panel');
+  // a pointer that hovers shows the panel by CSS, the Tab key opens it on its way, a tap or a key press turns it.
+  // A narrow window turns it by a click too: some touch screens say that they hover
+  sign.addEventListener('focus', () => { if (sign.matches(':focus-visible')) openTally(true); });
+  box.addEventListener('focusout', e => { if (e.relatedTarget && !box.contains(e.relatedTarget)) openTally(false); });
+  box.addEventListener('click', e => { if (panel.contains(e.target) || !sign.offsetParent || canHover.matches && !phone.matches && e.detail) return; openTally(!box.classList.contains('open')); });
+  box.addEventListener('keydown', e => { if (e.key === 'Escape' && box.classList.contains('open')) { openTally(false); e.stopPropagation(); } });
+  document.addEventListener('pointerdown', e => { if (!box.contains(e.target)) openTally(false); });
+  phone.addEventListener('change', () => renderTally(here()));
   el.map.appendChild(box);
   tallyLang();
 }
 const setText = (node, text) => { if (node && node.textContent !== text) node.textContent = text; };
+function openTally(on){ TL.box.classList.toggle('open', on); TL.sign.setAttribute('aria-expanded', on); }
 function tallyLang(){
   if (!TL.box) return;
-  setText(TL.box.querySelector('.tl-name'), L(H.tally.label));
-  setText(TL.box.querySelector('.tl-note'), L(H.tally.note));
-  TL.box.querySelector('.tl-info')?.setAttribute('aria-label', T().tally_note);
+  TALLY.forEach((f, k) => { for (const n of [TL.rows[k], TL.items[k]]) setText(n.querySelector('.tl-label'), L(f.label)); setText(TL.items[k].querySelector('.tl-note'), L(f.note)); });
   renderTally(here());
 }
-// one figure, or a range from low to high, written for the page's language: "12–20 million". A page at 0 has no box.
+// a figure at 0, or one the page does not have, is left out, and a page with none has no box
 function renderTally(page){
   if (!TL.box) return;
-  const t = page.tally, on = !!t && t[1] > 0; TL.box.hidden = !on; if (!on) return;
-  const f = new Intl.NumberFormat(lang(), { notation: 'compact', compactDisplay: 'long', maximumSignificantDigits: 2 });
-  setText(TL.box.querySelector('.tl-figure'), t[0] === t[1] ? f.format(t[0]) : f.formatRange(t[0], t[1]));
+  const figures = tallyOf(page), first = figures.findIndex(Boolean), more = figures.filter(Boolean).length - 1;
+  openTally(false);
+  TL.box.hidden = first < 0; if (first < 0) return;
+  figures.forEach((text, k) => {
+    for (const n of [TL.rows[k], TL.items[k]]) { n.hidden = !text; n.classList.toggle('first', k === first); if (text) setText(n.querySelector('.tl-figure'), text); }
+    TL.items[k].classList.toggle('noted', !!TALLY[k].note);
+  });
+  TL.box.classList.toggle('has-more', more > 0);
+  TL.box.classList.toggle('has-note', figures.some((text, k) => text && TALLY[k].note));
+  const count = more > 0 ? new Intl.NumberFormat(lang(), { signDisplay: 'always' }).format(more) : '';
+  setText(TL.sign.querySelector('.tl-more span'), count);
+  TL.sign.setAttribute('aria-label', (count && phone.matches ? count + ' ' : '') + T().tally_note);
 }
 // a name pinned at the top of the map that would cover the tally stands below it
 function clearOfTally(lab){
@@ -953,7 +979,7 @@ return {
   theme() { mapTheme(); legendColors(here()); },
   // the card opens again, so it docks or stands above the battle as the new width says
   resize() { if (ML.map && ML.ready) { ML.map.resize(); camera(here(), reduced ? 0 : 600); if (battlePopup && here().battle) openBattle(here().battle); } },
-  escape() { closeBattle(true); clearHighlight(); if (CO.open) tapCallout(CO.open); if (CL.tap) { CL.tap = null; placeClashes(true); } },
+  escape() { if (TL.box) openTally(false); closeBattle(true); clearHighlight(); if (CO.open) tapCallout(CO.open); if (CL.tap) { CL.tap = null; placeClashes(true); } },
   point(id, on) { popMarker(id, on); },
   highlight(kind, id) { setHighlight(kind, id, null); },
 };

@@ -9,6 +9,28 @@ const Lon = z.number().min(-180).max(180);
 const Lat = z.number().min(-90).max(90);
 export const Bbox = z.tuple([Lon, Lat, Lon, Lat]).refine(([w, s, e, n]) => w < e && s < n, 'bbox is [west, south, east, north]');
 
+// Reads a value by the one of two shapes it means to have: a union would answer a slip in either with "Invalid input".
+const either = (isFirst, first, second) => z.unknown().transform((v, c) => {
+  const r = (isFirst(v) ? first : second).safeParse(v);
+  if (r.success) return r.data;
+  for (const i of r.error.issues) c.addIssue({ code: 'custom', message: i.message, path: i.path });
+  return z.NEVER;
+});
+const isMap = v => !!v && typeof v === 'object' && !Array.isArray(v);
+
+// One figure, or several with an id each. A story of one figure keeps the short form, so its strings keep their keys.
+const CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
+const OneFigure = z.object({ label: Translatable, note: Translatable.optional() }).strict();
+const Figure = z.object({ id: Id, label: Translatable, note: Translatable.optional(),
+  currency: z.string().refine(c => CURRENCIES.has(c), 'a currency is an ISO 4217 code, such as USD').optional(),
+  digits: z.number().int().min(1, 'digits runs from 1 to 6').max(6, 'digits runs from 1 to 6').default(2), // significant digits
+  from: Id.optional() }).strict(); // the page the figure starts on, the first when left out
+const BOTH = 'a tally has a label and a note of its own or a list of figures, not both';
+const Figures = z.strictObject({ figures: z.array(Figure).min(1).max(4, 'a tally holds four figures at most')
+  .refine(fs => new Set(fs.map(f => f.id)).size === fs.length, 'two figures have the same id') },
+  { error: i => i.code === 'unrecognized_keys' && i.keys.some(k => k in OneFigure.shape) ? BOTH : undefined });
+const StoryTally = either(v => isMap(v) && 'figures' in v, Figures, OneFigure);
+
 // The map's fields of story.yaml, under harita:
 export const StoryMap = z.object({
   extent: Bbox,
@@ -23,8 +45,8 @@ export const StoryMap = z.object({
   max_zoom: z.number().min(11).max(16).default(11), // a battle's pages may zoom closer, and the relief tiles follow to zoom 15
   // country names on the map; names overrides the Natural Earth name, hide leaves a country unlabelled
   labels: z.object({ countries: z.boolean().default(false), names: z.record(z.string(), Translatable).default({}), hide: z.array(z.string()).default([]) }).strict().optional(),
-  // a figure the map shows in a box, such as the deaths so far, which each page of the story gives
-  tally: z.object({ label: Translatable, note: Translatable.optional() }).strict().optional(),
+  // the figures the map shows in a box, such as the deaths so far, which each page of the story gives
+  tally: StoryTally.optional(),
 }).strict();
 // story.yaml whole, as harita's own commands read it: the book's fields and the map's
 export const Story = z.object({ ...StoryCore, harita: StoryMap }).strict();
@@ -40,8 +62,10 @@ export const Camera = z.object({ pitch: z.number().min(10).max(60).default(50), 
 
 // The story's tally by a page's date: a figure, or a range from low to high.
 const Count = z.number().min(0, 'a figure is 0 or more');
-export const Tally = z.union([Count, z.tuple([Count, Count]).refine(([low, high]) => low <= high, 'a range is [low, high], write the low figure first')],
+const Amount = z.union([Count, z.tuple([Count, Count]).refine(([low, high]) => low <= high, 'a range is [low, high], write the low figure first')],
   { error: 'write a figure, tally: 12000000, or a range from low to high, tally: [12000000, 20000000]' });
+// a story of several figures gives them by id
+export const Tally = either(isMap, z.record(Id, Amount), Amount);
 
 // The map's fields of page.yaml, under harita:
 export const PageMap = z.object({

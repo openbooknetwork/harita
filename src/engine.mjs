@@ -77,7 +77,10 @@ function readStory(story, ctx) {
   const M = story.harita;
   if (M.hillshade) log(`  ${where}/story.yaml: the relief comes from elevation tiles now, remove the hillshade line and geo/${M.hillshade}`);
   const E = { map: M, zones: {}, routes: {}, markers: {}, battles: {}, definedIn: {}, families: { ...M.families }, aliasOf: familyAliases(M, storyFile, fail), zoneFiles: new Set(), zoneUses: [], zoneFolders: {}, battleCtx: {}, includes: [], pages: [] };
-  E.tally = M.tally ? { label: T(M.tally.label, 'tally.label'), note: M.tally.note ? T(M.tally.note, 'tally.note') : null } : null;
+  const told = (f, key) => ({ label: T(f.label, `${key}.label`), note: f.note ? T(f.note, `${key}.note`) : null });
+  // a story of one figure ships the shape it always had: a build of one story keeps the others' older bundles
+  E.tally = !M.tally ? null : !M.tally.figures ? told(M.tally, 'tally')
+    : { figures: M.tally.figures.map(({ id, currency, digits, ...f }) => ({ id, ...told(f, `tally.${id}`), currency, digits })) };
   const define = (table, id, value, file, kind, dir) => { if (table[id]) fail(file, `${kind} "${id}" is defined twice`); table[id] = value; E.definedIn[`${kind} ${id}`] = dir; };
   const battleLib = dir => ctx.library(dir, isBattle, ID, 'a battle folder is named in lowercase letters, digits and dashes, such as ankara-1402');
   const zoneLib = dir => ctx.library(dir, isZone, ID, ZONE_FOLDER_RULE);
@@ -226,12 +229,22 @@ function readPage(mp, { dir, at, own, pid, scope: s }, ctx) {
   } else if (pg.battle === true) need(false, "battle: true opens the card on a battle's own page, a story page names the battle: battle: <id>");
   else if (pg.battle) { attempt(dir, () => E.useBattle(pg.battle, at)); battle = E.battles[pg.battle] ? pg.battle : null; }
   const emblem = pg.emblem ? attempt(dir, () => emblemFor(ctx.root, pg.emblem, `${at} emblem`, { families: s.families, fam: s.fam, T: s.T, pid: own, fail })) : null;
-  // a story with a tally gives the figure on each of its own pages
-  const figure = 'tally: 12000000, or a range, tally: [12000000, 20000000]';
+  // a story with a tally gives its figures on its own pages; which page needs which of several, finish says
+  const figure = 'tally: 12000000, or a range, tally: [12000000, 20000000]', range = t => t == null ? null : Array.isArray(t) ? t : [t, t];
+  const figures = E.tally?.figures, byId = pg.tally != null && typeof pg.tally === 'object' && !Array.isArray(pg.tally);
+  let tally = null;
   if (s.battle) need(pg.tally == null, 'a battle page has no tally, it shows the figure of the story page before it');
-  else if (E.tally) need(pg.tally != null, `story.yaml shows "${E.tally.label[ctx.defaultLang]}" on every page, give this page its figure: ${figure}`);
-  else need(pg.tally == null, 'story.yaml has no tally for this figure, add tally: { label: <text> } there or remove tally from the page');
-  const tally = pg.tally == null ? null : Array.isArray(pg.tally) ? pg.tally : [pg.tally, pg.tally];
+  else if (!E.tally) need(pg.tally == null, 'story.yaml has no tally for this figure, add tally: { label: <text> } there or remove tally from the page');
+  else if (!figures) {
+    need(pg.tally != null, `story.yaml shows "${E.tally.label[ctx.defaultLang]}" on every page, give this page its figure: ${figure}`);
+    need(!byId, `the tally of story.yaml has one figure, so a page gives it alone: ${figure}`);
+    if (!byId) tally = range(pg.tally);
+  } else {
+    need(pg.tally == null || byId, `the tally of story.yaml has several figures, so a page gives them by id: tally: { ${figures[0].id}: 12000000 }`);
+    const given = pg.tally ?? {}; // left null where the form is wrong, so finish tells no figure of that page a second time
+    if (byId) for (const id of Object.keys(given)) need(figures.some(f => f.id === id), `the tally of story.yaml has no figure "${id}", it has ${figures.map(f => f.id).join(', ')}`);
+    if (byId || pg.tally == null) tally = figures.map(f => range(given[f.id]));
+  }
   const markers = pg.markers;
   return {
     data: { bbox: pg.bbox, camera: pg.camera ?? null, maxZoom: s.maxZoom, zones: pg.zones, routes: pg.routes.map(s.ns), ...(groups.length ? { groups: groups.map(g => g.map(s.ns)) } : {}), markers: markers.map(s.ns), battle,
@@ -243,6 +256,24 @@ function readPage(mp, { dir, at, own, pid, scope: s }, ctx) {
   };
 }
 
+// A figure of several may start late in the story. From its first page on every story page gives it, so one forgotten is
+// told and never reads as a figure that starts later.
+function tallyPages(E, pages, { attempt, fail, root, storyFile, idOf }) {
+  const own = pages.filter(pg => !pg.include), storyDir = path.dirname(path.join(root, storyFile));
+  // a page whose own file is at fault is told already and is not among the pages
+  const faulty = id => fs.readdirSync(path.join(storyDir, 'pages'), { recursive: true }).some(f => path.basename(f) === 'page.yaml' && idOf(path.basename(path.dirname(f))) === id);
+  (E.map.tally?.figures ?? []).forEach((f, k) => {
+    const start = f.from ? own.findIndex(pg => pg.id === f.from) : 0;
+    if (start < 0) return faulty(f.from) || attempt(storyDir, () => fail(storyFile, `tally figure "${f.id}" starts from "${f.from}", which is no page of the story's own`));
+    own.forEach((pg, n) => {
+      if (!pg.harita.tally) return;
+      const has = pg.harita.tally[k] != null, tell = msg => attempt(path.join(root, pg.dir), () => fail(`${pg.dir}/page.yaml`, msg));
+      if (n >= start && !has) tell(`the tally has no "${f.id}", give this page its figure: tally: { ${f.id}: 12000000 }`);
+      if (n < start && has) tell(`the tally gives "${f.id}", which starts at the page "${f.from}": remove it here, or change from in story.yaml`);
+    });
+  });
+}
+
 // after the pages: the battles only named read their files, the tables keep what the pages show, and a family with
 // two zones on a page is reported
 function finish({ story, pages }, ctx) {
@@ -251,6 +282,7 @@ function finish({ story, pages }, ctx) {
   for (const b of battleList) b.read(); // a battle the story only names: its files are checked, and its catalogues keep every key
   const shownRoutes = new Set(pages.flatMap(pg => pg.harita.routes)), shownMarkers = new Set(pages.flatMap(pg => pg.harita.markers));
   for (const [table, shown] of [[E.routes, shownRoutes], [E.markers, shownMarkers]]) for (const id of Object.keys(table)) if (!shown.has(id)) delete table[id];
+  tallyPages(E, pages, ctx);
   // a battle's pages show the tally of the story page before them
   if (E.tally) { let last = null; for (const pg of pages) if (pg.include) pg.harita.tally = last; else last = pg.harita.tally ?? null; }
   const images = [...pages.flatMap(pg => pg.harita.battle ? E.battles[pg.harita.battle]?.images ?? [] : []), ...[...shownMarkers].map(m => E.markers[m]?.image).filter(Boolean)];

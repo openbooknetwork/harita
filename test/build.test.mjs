@@ -377,7 +377,7 @@ test('a tally is a figure or a range from low to high, and the schema says what 
   assert.throws(() => page([20000000, 12000000]), /\n  tally: a range is \[low, high\], write the low figure first/);
   assert.throws(() => page(-5), /\n  tally: a figure is 0 or more/);
   assert.throws(() => page([5, -1]), /\n  tally\.1: a figure is 0 or more/);
-  for (const bad of ['many', [1, 2, 3], { low: 1 }]) assert.throws(() => page(bad), /\n  tally: write a figure, tally: 12000000, or a range from low to high, tally: \[12000000, 20000000\]/);
+  for (const bad of ['many', [1, 2, 3]]) assert.throws(() => page(bad), /\n  tally: write a figure, tally: 12000000, or a range from low to high, tally: \[12000000, 20000000\]/);
   const story = t => schema.check(schema.StoryMap, { extent: [-25, 63, -13, 67], land: ['Iceland'], countries: ['Iceland'], families: {}, tally: t }, 'story.yaml');
   assert.deepEqual(story({ label: 'Settlers' }).tally, { label: 'Settlers' });
   assert.throws(() => story({ note: 'Counted from the farms' }), /\n  tally\.label: /);
@@ -428,6 +428,113 @@ test("the tally's label and note are story strings, and the map gets each page's
   await make(plain);
   assert.equal(bundleOf(plain).tally, null);
   assert.ok(bundleOf(plain).pages.every(p => !('tally' in p)));
+});
+
+// several figures in story.yaml, the second from the second page on
+const FIGURES = 'tally: { figures: [{ id: people, label: People, note: Counted }, { id: silver, label: Silver, currency: USD, digits: 3, from: althing }] }';
+function figures(root, pages = ['{ people: 400 }', '{ people: [10000, 20000], silver: 3612 }', '{ people: 30000, silver: 0 }']) {
+  append(root, `${STORY}/story.yaml`, FIGURES);
+  ['010-landnam', '020-althing', '030-kristnitaka'].forEach((dir, k) => { if (pages[k]) append(root, `${STORY}/pages/${dir}/page.yaml`, `tally: ${pages[k]}`); });
+}
+
+test('a tally of several figures says what is wrong with one', () => {
+  const story = t => schema.check(schema.StoryMap, { extent: [-25, 63, -13, 67], land: ['Iceland'], countries: ['Iceland'], families: {}, tally: t }, 'story.yaml');
+  const f = (id, more) => ({ id, label: id, ...more });
+  assert.equal(story({ figures: [f('a')] }).tally.figures[0].digits, 2);
+  for (const [bad, says] of [
+    [{ label: 'A', figures: [f('a')] }, /\n  tally: a tally has a label and a note of its own or a list of figures, not both/],
+    [{ figures: [f('a'), f('a')] }, /\n  tally\.figures: two figures have the same id/],
+    [{ figures: ['a', 'b', 'c', 'd', 'e'].map(id => f(id)) }, /\n  tally\.figures: a tally holds four figures at most/],
+    [{ figures: [f('a', { currency: 'UDS' })] }, /\n  tally\.figures\.0\.currency: a currency is an ISO 4217 code/],
+    [{ figures: [f('a', { digits: 9 })] }, /\n  tally\.figures\.0\.digits: digits runs from 1 to 6/],
+  ]) assert.throws(() => story(bad), says);
+  const page = tally => schema.check(schema.PageMap, { bbox: [-25, 63, -13, 67], tally }, 'page.yaml');
+  assert.throws(() => page({ a: [2, 1] }), /\n  tally\.a: a range is \[low, high\]/);
+});
+
+test('each figure of a tally is on every page from its first and on none before', () => {
+  const problems = (pages, change = () => {}) => { const root = copy(); figures(root, pages); change(root); return check({ root, story: 'settlement-of-iceland', log: quiet }).map(p => p.replace(/^.*pages\//, '')); };
+  assert.deepEqual(problems(), []);
+  assert.deepEqual(problems(['{ people: 400, silver: 5 }', '{ people: 1 }', undefined]), [
+    '030-kristnitaka/page.yaml: the tally has no "people", give this page its figure: tally: { people: 12000000 }',
+    '010-landnam/page.yaml: the tally gives "silver", which starts at the page "althing": remove it here, or change from in story.yaml',
+    '020-althing/page.yaml: the tally has no "silver", give this page its figure: tally: { silver: 12000000 }',
+    '030-kristnitaka/page.yaml: the tally has no "silver", give this page its figure: tally: { silver: 12000000 }']);
+  assert.deepEqual(problems(['400', '{ people: 1, silver: 1 }', '{ people: 1, silver: 1 }']), ['010-landnam/page.yaml: the tally of story.yaml has several figures, so a page gives them by id: tally: { people: 12000000 }']);
+  // a fault of the page a figure starts on is told alone
+  const broken = problems(undefined, root => edit(root, `${STORY}/pages/020-althing/page.yaml`, /bbox: .*/, 'bbox: [1, 2]'));
+  assert.equal(broken.length, 1, broken.join('\n')); assert.match(broken[0], /bbox/);
+  assert.match(problems(['{ people: 1, gold: 2 }'])[0], /the tally of story\.yaml has no figure "gold", it has people, silver$/);
+  // a battle's page is none of the story's own
+  assert.match(problems(undefined, root => edit(root, `${STORY}/story.yaml`, 'from: althing', 'from: althing-1012-fight'))[0], /tally figure "silver" starts from "althing-1012-fight", which is no page of the story's own$/);
+  const one = copy(); tally(one); edit(one, `${STORY}/pages/010-landnam/page.yaml`, 'tally: 400', 'tally: { people: 400 }');
+  assert.match(check({ root: one, story: 'settlement-of-iceland', log: quiet })[0], /the tally of story\.yaml has one figure, so a page gives it alone: tally: 12000000/);
+});
+
+test('the map gets the figures of a page in the order of story.yaml, and each has its own strings', async () => {
+  const root = copy();
+  addLanguage(root, 'tr'); figures(root);
+  i18n({ root, lang: 'tr', log: quiet });
+  assert.match(fs.readFileSync(path.join(root, STORY, 'i18n/tr.yaml'), 'utf8'), /tally\.people\.label: ""[^]*tally\.people\.note: ""[^]*tally\.silver\.label: ""/);
+  await make(root);
+  const b = bundleOf(root), both = s => ({ en: s, tr: s });
+  assert.deepEqual(b.tally, { figures: [{ id: 'people', label: both('People'), note: both('Counted'), digits: 2 }, { id: 'silver', label: both('Silver'), note: null, currency: 'USD', digits: 3 }] });
+  const last = [[30000, 30000], [0, 0]];
+  assert.deepEqual(b.pages.map(p => p.tally), [[[400, 400], null], [[10000, 20000], [3612, 3612]], last, last, last]);
+});
+
+test('a figure is written so that both ends of a range keep their size, in every language', () => {
+  const source = fs.readFileSync(new URL('../src/map.js', import.meta.url), 'utf8').match(/\/\/ tally-write:[^]*\/\/ tally-write end/)[0];
+  const write = vm.runInNewContext(`${source}\n(t, f, l) => writeFigure(t, f, l)`, { Intl });
+  const en = (t, f = {}) => write(t, f, 'en').replace(/\s/g, ' ');
+  assert.equal(en([12e6, 20e6]), '12–20 million');
+  assert.equal(en([303321, 311303]), '300–310 thousand');
+  assert.equal(en([9e5, 12e5]), '900 thousand – 1.2 million');
+  assert.equal(en([0, 5e6]), '0–5 million');
+  assert.equal(en([150, 1000]), '150–1,000');
+  assert.equal(en([5.76, 5.76], { digits: 3 }), '5.76');
+  assert.equal(en([3612, 3612], { currency: 'USD', digits: 3 }), '$3,610');
+  assert.equal(en([70684, 70684], { currency: 'USD', digits: 3 }), '$70,700');
+  // a range that crosses 10,000 is in full, so each end is written as it is alone
+  for (const file of fs.readdirSync(new URL('../src/i18n/', import.meta.url))) {
+    const l = path.basename(file, '.yaml'), alone = n => new Intl.NumberFormat(l, { maximumSignificantDigits: 2 }).format(n);
+    for (const [low, high] of [[150, 1000], [5000, 9e7]]) { const text = write([low, high], {}, l); for (const n of [low, high]) assert.ok(text.includes(alone(n)), `${l}: ${text}`); }
+  }
+});
+
+// the tally's code of src/map.js on stand-ins for the elements it touches
+function tallyBox({ hover, narrow, note }) {
+  class Node {
+    constructor(name) { this.names = new Set([name]); this.on = {}; this.found = {}; this.attrs = {}; this.offsetParent = {}; const s = this.names; this.classList = { contains: c => s.has(c), toggle: (c, on = !s.has(c)) => { on ? s.add(c) : s.delete(c); } }; }
+    addEventListener(type, fn) { (this.on[type] ??= []).push(fn); }
+    fire(type, e = {}) { for (const fn of this.on[type] ?? []) fn({ target: this, stopPropagation() {}, ...e }); }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    matches() { return true; }
+    contains(n) { return n === this || Object.values(this.found).flat().includes(n); }
+    querySelector(q) { return this.found[q] ??= new Node(q); }
+    querySelectorAll(q) { return this.found[q] ??= [new Node(q), new Node(q)]; }
+    appendChild() {}
+  }
+  const source = fs.readFileSync(new URL('../src/map.js', import.meta.url), 'utf8').match(/\/\/ tally-write:[^]*?(?=\/\/ a name pinned)/)[0];
+  const box = new Node('box'), document = new Node('document'), phone = new Node('phone'), page = { tally: [[400, 400], [5, 5]] }; document.createElement = () => box; phone.matches = narrow;
+  const run = vm.runInNewContext(`${source}\ntallyInit(); renderTally`, { document, phone, Intl, H: { tally: { figures: [{ label: 'A', note, digits: 2 }, { label: 'B', digits: 2 }] } }, ICONS: {}, L: x => x, T: () => ({ tally_note: 'About' }),
+    lang: () => 'en', here: () => page, canHover: { matches: hover }, el: { map: new Node('map') } });
+  const sign = box.found['.tl-sign'];
+  return { box, sign, render: run, isOpen: () => { assert.equal(sign.attrs['aria-expanded'], String(box.names.has('open'))); return box.names.has('open'); } };
+}
+
+test('the tally opens by a tap, by a click in a narrow window and by the keyboard, and closes when the reader leaves it', () => {
+  for (const [hover, narrow, opens] of [[false, true, true], [false, false, true], [true, true, true], [true, false, false]]) {
+    const t = tallyBox({ hover, narrow, note: undefined }); t.box.fire('click', { detail: 1 });
+    assert.equal(t.isOpen(), opens, `hover ${hover}, narrow ${narrow}`);
+  }
+  const t = tallyBox({ hover: true, narrow: false, note: 'Counted' }), press = () => t.box.fire('click', { target: t.sign, detail: 0 });
+  t.sign.fire('focus'); assert.ok(t.isOpen());
+  press(); assert.ok(!t.isOpen()); press(); assert.ok(t.isOpen());
+  t.box.fire('focusout', { relatedTarget: {} }); assert.ok(!t.isOpen());
+  press(); t.box.fire('keydown', { key: 'Escape' }); assert.ok(!t.isOpen());
+  press(); t.render({ tally: [[1, 1], null] }); assert.ok(!t.isOpen()); assert.ok(!t.box.names.has('has-more'));
+  t.render({}); assert.equal(t.box.hidden, true);
 });
 
 test('a language written right to left ships dir rtl, English ltr', async () => {

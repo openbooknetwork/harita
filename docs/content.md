@@ -98,7 +98,7 @@ Keys follow the content's ids:
 | `site.yaml` title, intro | `site.title`, `site.intro` (site catalogue) |
 | `story.yaml` title, summary, span | `story.title`, `story.summary`, `story.span` |
 | `story.yaml` labels names, a country's name on the map | `labels.<Natural Earth name>` |
-| `story.yaml` tally label, note | `tally.label`, `tally.note` |
+| `story.yaml` tally label, note | `tally.label`, `tally.note`, or `tally.<id>.label`, `tally.<id>.note` for one of several figures |
 | `group.yaml` title | `groups.<folder id>.title` |
 | `page.yaml` date, title, sources, map_sources | `pages.<id>.date`, `pages.<id>.title`, `pages.<id>.sources.<n>`, `pages.<id>.map_sources.<n>` |
 | an image or battle folder | the folder's own catalogue, see [Images](images.md) and [Battles](battles.md) |
@@ -186,7 +186,7 @@ families:
   ottoman: { priority: 1, color: "#b8333a", aliases: [ottomans] }   # battle families that take these colours, see Battles
 smoothing: 4                        # corner rounding passes before the clip
 max_zoom: 14                        # how close a page and a reader can zoom, 11 to 16, 11 by default; relief tiles follow to 15
-tally:                              # a figure shown on the map of every page, optional, see Tally
+tally:                              # a figure shown on the map of every page, or several, optional, see Tally
   label: Estimated deaths
   note: Reconstructed from regional death rates (Benedictow 2021)   # optional
 ```

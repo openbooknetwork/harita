@@ -57,7 +57,7 @@ grey line, and the camera frames the page with room for the bands. A tap on a la
 
 ## Tally
 
-A story that follows one figure from page to page, such as the deaths of an epidemic, the size of an army or the dead
+A story that follows a figure from page to page, such as the deaths of an epidemic, the size of an army or the dead
 of a war, names it under `tally` in story.yaml. Each page of the story gives the figure by its date, one number or a
 range from low to high:
 
@@ -66,10 +66,34 @@ tally: 12000000
 tally: [12000000, 20000000]
 ```
 
-A battle's pages show the figure of the story page before them. The map shows the label and the page's figure in a box
-at its top corner, written for the page's language, such as 12–20 million in English and 12–20 milyon in Turkish, on
-every page whose figure is above 0. The note is a tooltip under the box: pointing at the box, or reaching it with the
-Tab key, shows it, and on a phone a tap on the box opens and closes it.
+A story of several figures, four at most, or of one that needs a field of the table below, lists them in story.yaml in the order the map shows them:
+
+```yaml
+tally:
+  figures:
+    - { id: population, label: Population, note: Census and estimates }
+    - { id: income, label: Income per person, currency: USD, digits: 3, from: independence }
+```
+
+| Field | Meaning |
+|---|---|
+| `id`, `label` | the name the pages use, and the one the reader sees |
+| `note` | optional, where the figure comes from or what it counts |
+| `currency` | optional, an ISO 4217 code: the figure is money, always written in full |
+| `digits` | how many significant digits show, 1 to 6, 2 by default |
+| `from` | the id of the page the figure starts on, the first page by default |
+
+Its pages give the figures by id. From the page a figure starts on every page of the story gives it, and none before:
+
+```yaml
+tally: { population: 2000000, income: 4500 }
+```
+
+A battle's pages show the figures of the story page before them. The map shows the labels and the page's figures in a
+box at its top corner, written for the page's language, such as 12–20 million in English and 12–20 milyon in Turkish.
+A figure under 10,000 is written in full. A figure at 0 is left out, and a page with none has no box. The notes are in
+a panel under the box: pointing at the box, or reaching its sign with the Tab key, shows it, and on a phone a tap on
+the box opens and closes it. A phone shows the first figure in the box and the others in the panel.
 
 ## Relief and 3D
 
