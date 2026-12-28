@@ -28,12 +28,13 @@ const listFiles = (p, ext) => exists(p) ? fs.readdirSync(p).filter(f => f.endsWi
 const idOf = name => name.replace(/^\d+-/, '');
 const LAND_SLOTS = 8;
 // The code and libraries the cleaned zones come from are part of each story's zone cache key: GEOMETRY_CODE, which
-// clean.mjs makes. 0.20.2 hashed this whole file into it, and 0.20.3 moved the cleaning to clean.mjs with no change to
-// a shape, so while the code is as 0.20.3 released it (NOW) the key keeps the code of 0.20.2 (WAS), and the zones a
-// book has saved stay good. The first change to a hashed file or library ends that by itself. Then remove WAS, NOW
-// and the test of NOW in test/clean.test.mjs.
+// clean.mjs makes. Since 0.20.2 the cleaning moved to clean.mjs and became faster, and no shape changed: the zones of all
+// 30 stories of the history book were cleaned again and came out byte for byte the same. So while the code is the one
+// that proof was made with (NOW) the key keeps the code of 0.20.2 (WAS), and the zones a book has saved stay good. The
+// first change to a hashed file or library, a comment too, ends that by itself. Then make the proof again and move NOW
+// on, or remove WAS, NOW and the test of NOW in test/clean.test.mjs.
 const WAS = 'c8bc905f27a12dd9465ef3e866103e626e38ceeca27255972c1278a6c89f5b23';
-export const NOW = '5344964f959de744d6def687fa9793294493d2f7bcef533f28e71f06300aabfa';
+export const NOW = 'b404a59b55e2a63cd46b113a3b11166ee4449a9c194a389cf429eac0d01ef313';
 const CODE = GEOMETRY_CODE === NOW ? WAS : GEOMETRY_CODE;
 // Marker icons come from Lucide; the names the first stories used before map onto it
 const LEGACY_ICONS = { congress: 'users', scroll: 'scroll-text', building: 'landmark' };

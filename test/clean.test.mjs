@@ -122,7 +122,7 @@ test('a land name outside the countries is told as the fault it is, before the l
 // JSON.stringify({ shapes, lines }) as the cache file gives them, and the key of that file. harita 0.20.2 made every
 // value below but the code, before the cleaning moved to clean.mjs.
 const PAIR = {
-  code: '5344964f959de744d6def687fa9793294493d2f7bcef533f28e71f06300aabfa',
+  code: 'b404a59b55e2a63cd46b113a3b11166ee4449a9c194a389cf429eac0d01ef313',
   'settlement-of-iceland': { shapes: '31d2340a46f91cfdf420259977c95fd4fbfd62fc593707c146c041037d5a9e14', key: '2af599158ce719f40d530b02e500b409829ba8e5b2a4225029091e7dc3ff751f' },
   [TWO_LANDS]: { shapes: 'bf675ab9a3c4eba0cc3fe6a56c0e4bfdcd0f11819d30bc249588035a549e6e22', key: 'c5eeab108cd163882a26acaa91cc81c690c8e5003caa9ca432fe5f935e085592' },
 };
@@ -144,9 +144,10 @@ test('the cleaned zones of the stored stories are the ones stored for the code t
   for (const s of STORIES) assert.equal(now[s].shapes, PAIR[s].shapes, `${s}: the shapes changed and the key did not: a build would serve the old shapes from its cache`);
 });
 
-// The bridge of 0.20.3, in engine.mjs: while it lives, the zones that 0.20.2 saved are read. A change to a hashed file
-// or library ends it and fails this test: remove the test with WAS and NOW then, and the keys of PAIR.
+// The bridge in engine.mjs: while it lives, the zones that 0.20.2 saved are read. A change to a hashed file or library
+// ends it and fails this test. Then clean the stories of a book again and compare: where every shape is the same, NOW may
+// move on, else remove the test with WAS and NOW, and the keys of PAIR.
 test('the code is the one the bridge from 0.20.2 names, and the stored stories keep the keys 0.20.2 gave them', () => {
-  assert.equal(GEOMETRY_CODE, NOW, 'a hashed file or library changed, so the bridge from 0.20.2 has ended: remove WAS and NOW from engine.mjs, and this test');
+  assert.equal(GEOMETRY_CODE, NOW, 'a hashed file or library changed, so the bridge from 0.20.2 has ended: prove that no shape changed and move NOW on, or remove WAS and NOW from engine.mjs, and this test');
   for (const s of STORIES) assert.equal(cleaned()[s].key, PAIR[s].key, `${s}: the key is not the one 0.20.2 made, so a book's saved zones are not read: the bridge in engine.mjs, or the order of the key's fields in zoneRules`);
 });

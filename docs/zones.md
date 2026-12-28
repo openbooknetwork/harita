@@ -16,8 +16,16 @@ point, so rounding opens no gaps. Last, each zone is clipped to the land polygon
 several dated shapes. The story ships all zones as one TopoJSON topology, which stores an edge that several zones
 share once. Each edge keeps the detail that the closest page showing it needs, plus one zoom level.
 
+The clipping is slow, so the build trims and clips a zone in groups of polygons that touch, and does the same work
+once. For every story of the history book this gave the same shapes, byte for byte, as cutting each zone whole. On
+another drawing a zone may differ from that by one needless point on a straight line, or by the last digit of a number.
+Two zones that the build trimmed apart are checked in full for an overlap when their polygons, one by one, overlap by
+more than 0.5 km² in all. That is half of the 1 km² that stops a build: a wide margin in practice, and not a proof.
+
 Drawing rules that follow from this:
 
+- Close every ring: its last point is its first one again. The build refuses a zone with an open ring and names the
+  file.
 - Extend a zone into the sea freely. The coast comes from the clip.
 - Overlap a neighbour of higher priority on purpose, and only on the side where that neighbour is. The build trims the
   overlap along the neighbour's edge.

@@ -15,14 +15,13 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 import * as turf from '@turf/turf';
-import { coverage } from './coverage.mjs';
+import { coverage, boxesMeet, overlapOver } from './coverage.mjs';
 import { world, withoutLakes, marginBox } from './world.mjs';
 
 const require = createRequire(import.meta.url);
 export const km2 = f => turf.area(f) / 1e6;
 const intersect = (a, b) => turf.intersect(turf.featureCollection([a, b]));
 const difference = (a, b) => turf.difference(turf.featureCollection([a, b]));
-const boxesMeet = (a, b) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
 
 // the files of src/ and the libraries the cleaned zones come from
 export const HASHED_FILES = ['clean.mjs', 'coverage.mjs', 'world.mjs', 'lakes-10m.json'];
@@ -105,12 +104,17 @@ export function cleanZones(rules, { where, log, fail, clash = null }) {
   if (!rulesMade.has(rules)) throw new Error('cleanZones takes the rules as zoneRules made them');
   const { ordered, prio, together, smoothing } = rules;
   for (const z of ordered) { if (!clipOf.has(z)) throw new Error(`zone "${z.id}" has no clip: cutLand comes before cleanZones`); z.clip = clipOf.get(z); }
-  const shapes = coverage({ zones: ordered, prio, together, smoothing, fail, where, intersect, difference });
+  const { shapes, suspect } = coverage({ zones: ordered, prio, together, smoothing, fail, where, intersect, difference });
   const lines = [], say = l => { lines.push(l); log(l); };
   const box = Object.fromEntries(ordered.map(z => [z.id, turf.bbox(shapes[z.id])]));
+  // Two zones of different priority were trimmed apart, and only the rounding can lay one over the other again. The check
+  // costs more than all the cleaning, so such a pair gets it where the guard of coverage.mjs suspects it and its
+  // polygons, one by one, come to half the limit: the sum differs from the whole overlap in its last digits alone.
+  const overHalf = overlapOver(0.5, intersect);
+  const apart = (z, h) => suspect && prio(z.family) !== prio(h.family) && !(suspect(z.id, h.id) && overHalf(shapes[z.id], shapes[h.id]));
   for (const z of ordered) {
     for (const h of ordered) {
-      if (h.family === z.family || h.id <= z.id || !together(z.id, h.id) || !boxesMeet(box[z.id], box[h.id])) continue;
+      if (h.family === z.family || h.id <= z.id || !together(z.id, h.id) || !boxesMeet(box[z.id], box[h.id]) || apart(z, h)) continue;
       const o = intersect(shapes[z.id], shapes[h.id]);
       if (o && km2(o) > 1) { const line = `zones "${z.id}" and "${h.id}" overlap by ${km2(o).toFixed(1)} km2`; clash ? clash(`${where}: ${line}`) : fail(where, line); }
     }

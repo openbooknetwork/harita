@@ -9,6 +9,7 @@ import { check } from './_kitap.mjs';
 import { zoneFaults } from '../src/storyzones.mjs';
 import { zoneOverlaps } from '../src/overlaps.mjs';
 import { noCountry } from '../src/countries.mjs';
+import { zones } from '../src/zones.mjs';
 
 const EXAMPLE = fileURLToPath(new URL('../example/', import.meta.url));
 const ID = 'settlement-of-iceland', STORY = `content/${ID}`;
@@ -106,4 +107,36 @@ test('a name of story.yaml the map lacks is told what to write, by the check as 
   // a story.yaml that does not read is the one line
   write(root, `${STORY}/story.yaml`, 'title: [');
   assert.equal(zoneFaults({ root, story: ID }).length, 1);
+});
+
+// The cleaning drops the last point of a ring as a copy of the first, so an open ring has to stop at the reading.
+test('an outline that is not closed is refused at its own file, by every way a zone comes in', () => {
+  const shared = 'content/shared/zones/open-900/zone.geojson', page = `${STORY}/pages/020-althing`;
+  const box = [[-22, 64], [-21, 64], [-21, 65], [-22, 65], [-22, 64]], hole = box.map(([x, y]) => [(x + 21.5) / 2 - 21.5, (y - 64.5) / 2 + 64.5]);
+  const outlines = { closed: { type: 'MultiPolygon', coordinates: [[box, hole]] }, open: { type: 'Polygon', coordinates: [box.slice(0, 4)] },
+    'open hole': { type: 'Polygon', coordinates: [box, hole.slice(0, 4)] }, 'open part': { type: 'MultiPolygon', coordinates: [[box], [hole.slice(0, 4)]] } };
+  const namedBy = (root, id) => edit(root, `${page}/page.yaml`, 'zones: [island]', `zones: [${id}]`);
+  const ways = {
+    'a file of the story': [`${STORY}/shared/zones/010-parts/open.geojson`, () => {}],
+    'a file of a page': [`${page}/zones/open.geojson`, () => {}],
+    'an entry of zones.yaml, from a zone of the story': [`${STORY}/shared/zones/open.geojson`, root => { write(root, `${STORY}/shared/zones.yaml`, 'stage: { zone: open }\n'); namedBy(root, 'stage'); }],
+    'a shared zone a page names': [shared, root => namedBy(root, 'open-900')],
+    'a shared zone an include names': [shared, root => write(root, `${STORY}/pages/040-althing-battle/include.yaml`, 'battle: althing-1012\nzones: [open-900]\n')],
+    'an entry of zones.yaml, from a shared zone': [shared, root => { write(root, `${STORY}/shared/zones.yaml`, 'stage: { zone: open-900 }\n'); namedBy(root, 'stage'); }],
+  };
+  for (const [way, [file, name]] of Object.entries(ways)) for (const [kind, geometry] of Object.entries(outlines)) {
+    const root = copy();
+    write(root, file, JSON.stringify({ ...JSON.parse(zone({})), geometry }));
+    name(root);
+    const told = [zoneFaults({ root, story: ID }), check({ root, story: ID, log: quiet })];
+    for (const lines of told) {
+      if (kind === 'closed') { assert.deepEqual(lines, [], `${way}, ${kind}`); continue; }
+      assert.match(lines[0], new RegExp(`^${file}:\\n.*the ring is not closed: it starts at \\[.*\\] and ends at \\[.*\\], so add its first point again at the end`), `${way}, ${kind}`);
+    }
+    fs.rmSync(root, { recursive: true });
+  }
+  // and the one file that is read from outside the book, to compare it
+  const root = copy(), like = path.join(root, 'new.geojson');
+  write(root, 'new.geojson', JSON.stringify({ ...JSON.parse(zone({})), geometry: outlines.open }));
+  assert.throws(() => zones({ root, like, log: quiet }), /new\.geojson:\n.*the ring is not closed/);
 });

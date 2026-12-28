@@ -131,7 +131,10 @@ export const Include = z.object({
   markers: z.array(Id).default([]), // story markers shown on every page of the battle
 }).strict();
 
-const Ring = z.array(z.tuple([Lon, Lat])).min(4);
+// The cleaning takes a ring's last point for its first one again, so a ring left open would lose a corner without a
+// word. Every outline of a zone is read through Zone or SharedZone, so none comes in past this.
+const Ring = z.array(z.tuple([Lon, Lat])).min(4).refine(r => !r.length || (r[0][0] === r.at(-1)[0] && r[0][1] === r.at(-1)[1]),
+  { error: ({ input: r }) => `the ring is not closed: it starts at [${r[0]}] and ends at [${r.at(-1)}], so add its first point again at the end` });
 const ZoneProperties = { family: Id, name: Translatable, clip: z.array(z.string()).optional() }; // clip: countries, else the story's land
 // a MultiPolygon holds a state whose land lies in parts, such as a town cut off inland, as one zone
 const ZoneGeometry = z.discriminatedUnion('type', [z.object({ type: z.literal('Polygon'), coordinates: z.array(Ring).min(1) }),
