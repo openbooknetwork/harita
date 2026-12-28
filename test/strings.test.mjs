@@ -79,7 +79,7 @@ test('a strings build writes no file: no cleaned zones, no card, no zone compari
   // a build writes each of them there
   buildPages({ root, log: quiet, localAssets: true, cache, out });
   const files = fs.readdirSync(cache, { recursive: true }).map(f => f.split(path.sep).join('/'));
-  for (const f of [/^stories\/settlement-of-iceland\/zones-\w+\.json$/, /^stories\/settlement-of-iceland\/zones\.json$/, /^stories\/settlement-of-iceland\/card\.json$/, /^zones\.html$/]) assert.ok(files.some(x => f.test(x)), `a build writes ${f}`);
+  for (const f of [/^stories\/settlement-of-iceland\/zones-\w+\.topo\.json$/, /^stories\/settlement-of-iceland\/zones\.topo\.json$/, /^stories\/settlement-of-iceland\/card\.json$/, /^zones\.html$/]) assert.ok(files.some(x => f.test(x)), `a build writes ${f}`);
   assert.ok(fs.existsSync(path.join(out, 'settlement-of-iceland/index.html')));
 });
 

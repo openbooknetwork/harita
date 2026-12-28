@@ -11,6 +11,7 @@ import { fileURLToPath } from 'url';
 import { GEOMETRY_CODE, HASHED_FILES, HASHED_LIBRARIES, geometryCode, libraryVersion } from '../src/clean.mjs';
 import { NOW } from '../src/engine.mjs';
 import { zoneOverlaps } from '../src/overlaps.mjs';
+import { decode } from '../src/zonefile.mjs';
 
 const PKG = fileURLToPath(new URL('../', import.meta.url)), SRC = path.join(PKG, 'src'), EXAMPLE = path.join(PKG, 'example');
 const sha = text => crypto.createHash('sha256').update(text).digest('hex');
@@ -118,7 +119,7 @@ test('a land name outside the countries is told as the fault it is, before the l
 });
 
 // The zones of two stories, cleaned from an empty cache by the code of PAIR.code: for each the sha256 of
-// JSON.stringify({ shapes, lines }) as the cache file holds them, and the key of that file. harita 0.20.2 made every
+// JSON.stringify({ shapes, lines }) as the cache file gives them, and the key of that file. harita 0.20.2 made every
 // value below but the code, before the cleaning moved to clean.mjs.
 const PAIR = {
   code: '5344964f959de744d6def687fa9793294493d2f7bcef533f28e71f06300aabfa',
@@ -133,7 +134,7 @@ const cleaned = () => once ??= (() => {
   twoLands(root);
   return Object.fromEntries(STORIES.map(story => {
     assert.deepEqual(zoneOverlaps({ root, story, cache }), [], `the zones of ${story} are clean`);
-    const { key, shapes, lines } = JSON.parse(fs.readFileSync(path.join(cache, 'stories', story, 'zones.json'), 'utf8'));
+    const { key, shapes, lines } = decode(fs.readFileSync(path.join(cache, 'stories', story, 'zones.topo.json'), 'utf8'));
     return [story, { key, shapes: sha(JSON.stringify({ shapes, lines })) }];
   }));
 })();

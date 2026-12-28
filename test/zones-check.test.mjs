@@ -91,7 +91,7 @@ test('a name of story.yaml the map lacks is told what to write, by the check as 
   edit(root, `${STORY}/story.yaml`, 'countries: [Iceland, Baikonur, Thule]', 'countries: [Iceland]');
   edit(root, `${STORY}/story.yaml`, 'land: [Iceland, Baikonur, Greenland]', 'land: [Iceland]');
   assert.deepEqual(zoneOverlaps({ root, story: ID, cache }), []);
-  assert.ok(fs.existsSync(path.join(cache, 'stories', ID, 'zones.json')), 'the clean check kept the zones');
+  assert.ok(fs.existsSync(path.join(cache, 'stories', ID, 'zones.topo.json')), 'the clean check kept the zones');
   edit(root, `${STORY}/story.yaml`, 'countries: [Iceland]', 'countries: [Iceland, Baikonur]');
   assert.deepEqual(zoneOverlaps({ root, story: ID, cache }), [`${STORY}: country ${noCountry('Baikonur')}`]);
   edit(root, `${STORY}/story.yaml`, 'countries: [Iceland, Baikonur]', 'countries: [Iceland]');

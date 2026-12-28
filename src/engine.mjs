@@ -13,6 +13,7 @@ import { check, StoryMap, PageMap, Camera, Markers, Battle, Include, Route, Batt
 import { alikePairs, describe } from './palette.mjs';
 import { packZones } from './pack.mjs';
 import { GEOMETRY_CODE, km2, cutLand, zoneRules, cleanZones } from './clean.mjs';
+import { readZones, saveZones } from './zonefile.mjs';
 import { terrainPlan, tileKeys, tileKey, cutTiles, openZoom } from './terrain.mjs';
 import { isBattle, isZone } from './folders.mjs';
 import { ID, ZONE_FOLDER_RULE, familyAliases, zoneDefs, countryFaults, listFaults } from './storyzones.mjs';
@@ -286,40 +287,20 @@ function countryName(f, lang) {
 // --- the map bundle: borders, land, labels, the cleaned zones and the terrain plan ---
 // the keys of the bundle that go to the story's base part, which the map asks for as host.part('base')
 export const DEFERRED = ['topo', 'land', 'zoneShapes', 'labels'];
-// The rules and the key of a story's cleaned zones, which clean.mjs makes, and where the build keeps them.
+// The rules and the key of a story's cleaned zones, which clean.mjs makes, and the folder zonefile.mjs keeps them in.
 function zoneInputs(E, M, pages, { where, cache, hash }) {
   const rules = zoneRules(E.zones, M, pages, hash, CODE), { zoneKey } = rules;
-  const folder = path.join(cache, 'stories', path.basename(where));
-  return { rules, zoneKey, zoneFile: path.join(folder, `zones-${String(zoneKey).slice(0, 20)}.json`), lastFile: path.join(folder, 'zones.json') };
+  return { rules, zoneKey, zoneFolder: path.join(cache, 'stories', path.basename(where)) };
 }
-
-// The cleaned zones are kept in a file for each state of the inputs, so two checks at once of a story in two states
-// keep each other's work. `zones.json` beside them is a copy of the state used last, for the tools that read it.
-const ZONE_STATES = 8;
-function readZones({ zoneKey, zoneFile, lastFile }, readCache) {
-  const cached = readCache(zoneFile);
-  if (cached?.key !== zoneKey) return null;
-  useZones(zoneFile, lastFile);
-  return cached;
-}
-// Marks a state as the one used last, and forgets the states used longest ago. Another process may take a file away
-// at any moment: the cache is then only a little colder, so nothing here stops a build.
-function useZones(zoneFile, lastFile) {
-  const folder = path.dirname(zoneFile), tmp = `${lastFile}.${process.pid}`, now = new Date();
-  try { fs.copyFileSync(zoneFile, tmp); fs.renameSync(tmp, lastFile); fs.utimesSync(zoneFile, now, now); } catch { /* as above */ }
-  try {
-    fs.readdirSync(folder).filter(f => /^zones-\w+\.json$/.test(f)).map(f => path.join(folder, f))
-      .map(f => [f, fs.statSync(f).mtimeMs]).sort((a, b) => b[1] - a[1]).slice(ZONE_STATES).forEach(([f]) => fs.rmSync(f, { force: true }));
-  } catch { /* as above */ }
-}
+const savedZones = ({ zoneFolder, zoneKey }) => readZones(zoneFolder, zoneKey);
 
 function bundle(content, ctx) {
-  const E = content.state, M = E.map, { pages, langs, T } = content, { log, fail, where, cache, hash, readCache, writeCache } = ctx;
+  const E = content.state, M = E.map, { pages, langs, T } = content, { log, fail, where, cache, hash } = ctx;
   // a check that finds the zones cleaned as they stand has nothing to test: the build kept them only where none overlap
   // the names of story.yaml are no part of the zones' key, so they are held before the cache is asked: a name the
   // map lacks is a fault with the zones kept too
   for (const line of countryFaults(M)) fail(where, line);
-  if (ctx.overlaps && readZones(zoneInputs(E, M, pages, ctx), readCache)) {
+  if (ctx.overlaps && savedZones(zoneInputs(E, M, pages, ctx))) {
     for (const line of listFaults(M)) fail(where, line);
     return null;
   }
@@ -373,8 +354,8 @@ function bundle(content, ctx) {
   // --- clean zones: trim by family priority, round the shared boundaries once, clip to land, validate ---
   // zones only trim and overlap check against zones that share a page with them, so a 1915 beachhead
   // never cuts a hole in a 1919 occupation zone
-  const inputs = zoneInputs(E, M, pages, ctx), { rules, zoneKey, zoneFile, lastFile } = inputs;
-  const cached = readZones(inputs, readCache);
+  const inputs = zoneInputs(E, M, pages, ctx), { rules, zoneKey, zoneFolder } = inputs;
+  const cached = savedZones(inputs);
   let shapes, zoneLines;
   if (cached) {
     ({ shapes, lines: zoneLines } = cached);
@@ -383,7 +364,10 @@ function bundle(content, ctx) {
     // ctx.overlaps is the list a check hands in: each overlap goes on it, and the shapes are kept only where there is none
     const clashes = ctx.overlaps ?? null;
     ({ shapes, lines: zoneLines } = cleanZones(rules, { where, log, fail, clash: clashes && (line => clashes.push(line)) }));
-    if (!clashes?.length) { writeCache(zoneFile, { key: zoneKey, shapes, lines: zoneLines }); useZones(zoneFile, lastFile); }
+    if (!clashes?.length) {
+      // a check has its answer without the file, and a fault of the disk is no overlap
+      try { saveZones(zoneFolder, { key: zoneKey, shapes, lines: zoneLines }); } catch (err) { if (!clashes) throw err; console.warn(`warning: the cleaned zones of ${where} could not be saved: ${err.message}`); }
+    }
   }
   // a check reads the zones as the build cleans them and goes no further
   if (ctx.overlaps) return null;

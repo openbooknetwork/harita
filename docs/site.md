@@ -70,4 +70,24 @@ and the elevation tiles in `.cache/harita/`.
 The build keeps each story's cleaned zones in `.cache/harita/stories/<story>/`. A build that leaves a story's zone
 files, the zone lists of its pages and the zone settings in `story.yaml` as they were reads the zones from there, so a
 text edit to a story with many zones rebuilds in seconds. The last eight states of the zones each keep a file there,
-`zones-<key>.json`, so checks that run side by side keep each other's work, and `zones.json` is a copy of the one used last.
+`zones-<key>.topo.json`, so checks that run side by side keep each other's work, and `zones.topo.json` is a copy of
+the one used last.
+
+A saved file is TopoJSON, with an edge that several zones share stored once, as an arc. No number is rounded, and the
+shapes come back byte for byte. `arcs` holds the arcs, and each entry of `objects.zones.geometries` is a zone:
+
+- `id`: the zone's id, and `feature`: its GeoJSON feature with no geometry.
+- `type` and `arcs`: its outline as TopoJSON writes it, `~i` being arc `i` from its end to its start.
+- `starts`: for each ring, the number of the point it starts at, counted on the ring its arcs join to.
+- An entry whose `type` is null holds its feature in full: harita reads back each zone it writes, and one that
+  would not come back the same is kept so.
+
+Beside them stand `format`, 1, `key` and `lines`, what the build printed on the zones. Another program that reads a
+saved file refuses a `format` it does not know.
+
+harita 0.20.3 and older wrote each zone in full, in `zones-<key>.json` and `zones.json`. A build or check that finds
+its state in such a file takes it over with no zone cleaned again. Once `zones.topo.json` stands, after a takeover, a
+cleaning or a read, all of the story's files in the old form are removed. Where the new form cannot be written, the
+old files stay and are read. An older harita does not read the new files, so going back to one cleans the zones once
+more. It then leaves a `zones.json` beside `zones.topo.json`: where both stand, `zones.json` is the state used last,
+whatever the times of the files say.

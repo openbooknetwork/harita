@@ -11,6 +11,7 @@ import * as turf from '@turf/turf';
 import { build, check, i18n, image, patterns, rehash, schema, zones, describe, flat, storyBundle, storyParts } from './_kitap.mjs';
 import { cut, terrainPlan, BASE_ZOOM } from '../src/terrain.mjs';
 import * as tc from 'topojson-client';
+import { decode, encode } from '../src/zonefile.mjs';
 
 const EXAMPLE = fileURLToPath(new URL('../example/', import.meta.url));
 const STORY = 'content/settlement-of-iceland';
@@ -523,9 +524,9 @@ test('a build that leaves the zone inputs as they were takes the cleaned zones f
   const root = copy(), cache = fs.mkdtempSync(path.join(os.tmpdir(), 'harita-cache-'));
   await make(root, { cache });
   // a stand-in shape under the saved key shows whether the next build reads the cache
-  const file = zoneStates(cache)[0], saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const file = zoneStates(cache)[0], saved = decode(fs.readFileSync(file, 'utf8'));
   const tiny = { type: 'Polygon', coordinates: [[[-20, 64], [-19.9, 64], [-20, 64.1], [-20, 64]]] };
-  fs.writeFileSync(file, JSON.stringify({ ...saved, shapes: { ...saved.shapes, island: { type: 'Feature', properties: {}, geometry: tiny } } }));
+  fs.writeFileSync(file, encode({ ...saved, shapes: { ...saved.shapes, island: { type: 'Feature', properties: {}, geometry: tiny } } }).join(''));
   append(root, `${STORY}/pages/020-althing/text/en.md`, 'A text edit leaves the zones alone.');
   await make(root, { cache });
   const rounded = g => JSON.parse(JSON.stringify(g, (k, v) => typeof v === 'number' ? +v.toFixed(4) : v));
@@ -535,22 +536,22 @@ test('a build that leaves the zone inputs as they were takes the cleaned zones f
   assert.notDeepEqual(rounded(zoneGeometry(bundleOf(root), 'island')), tiny);
 });
 
-test('each state of the zones keeps its own file, zones.json is the one used last, and the oldest go', async () => {
+test('each state of the zones keeps its own file, zones.topo.json is the one used last, and the oldest go', async () => {
   const root = copy(), cache = fs.mkdtempSync(path.join(os.tmpdir(), 'harita-cache-')), island = `${STORY}/pages/020-althing/zones/island.geojson`;
-  const last = () => JSON.parse(fs.readFileSync(path.join(cache, 'stories/settlement-of-iceland/zones.json'), 'utf8')).key;
+  const last = () => decode(fs.readFileSync(path.join(cache, 'stories/settlement-of-iceland/zones.topo.json'), 'utf8')).key;
   await make(root, { cache });
   const first = last(), [file] = zoneStates(cache);
   edit(root, island, '[-13, 67]', '[-13.5, 67]');
   await make(root, { cache });
   assert.notEqual(last(), first);
   assert.equal(zoneStates(cache).length, 2);
-  // back to the first state: its file is still there, and zones.json follows
+  // back to the first state: its file is still there, and zones.topo.json follows
   edit(root, island, '[-13.5, 67]', '[-13, 67]');
   await make(root, { cache });
   assert.equal(last(), first);
   assert.equal(zoneStates(cache).length, 2);
   // older states than the last eight are forgotten, and the one in use stays
-  for (let i = 0; i < 9; i++) { const f = path.join(path.dirname(file), `zones-old${i}.json`); fs.writeFileSync(f, '{}'); fs.utimesSync(f, 1000 + i, 1000 + i); }
+  for (let i = 0; i < 9; i++) { const f = path.join(path.dirname(file), `zones-old${i}.topo.json`); fs.writeFileSync(f, '{}'); fs.utimesSync(f, 1000 + i, 1000 + i); }
   await make(root, { cache });
   assert.equal(zoneStates(cache).length, 8);
   assert.ok(fs.existsSync(file));
