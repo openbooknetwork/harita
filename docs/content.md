@@ -243,6 +243,7 @@ camera: { pitch: 55, bearing: 20 }  # optional, the view in 3D, see Relief and 3
 zones: [british, greek1919]
 routes: []
 markers: [istanbul, izmir]
+lakes: false                        # optional, the lakes as land, for a country drawn as a flag, see Lakes
 tally: [12000000, 20000000]         # the story's tally by this page, see Tally
 sources:
   - "Andrew Mango, Atatürk (1999), ch. 10."

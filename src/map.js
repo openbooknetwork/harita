@@ -85,11 +85,30 @@ const landFill = () => { const tints = [...Array(8)].map((_, i) => css(`--land-$
 // on every page that shows it has no outline in it
 const ZONE_FEATURES = new Map();
 function zoneFeature(id){
-  if (!ZONE_FEATURES.has(id)) {
-    const g = ZONE_SHAPES[id], family = H.zones[id].family, pattern = B.families[family]?.pattern ? { pattern: true } : {};
-    ZONE_FEATURES.set(id, g ? { type:'Feature', properties:{ id, family, ...pattern }, geometry: topojson.feature(H.zoneShapes, g).geometry } : null);
+  const shape = ML.filled && ZONE_SHAPES[id + '~filled'] ? id + '~filled' : id;
+  if (!ZONE_FEATURES.has(shape)) {
+    const g = ZONE_SHAPES[shape], family = H.zones[id].family, pattern = B.families[family]?.pattern ? { pattern: true } : {};
+    ZONE_FEATURES.set(shape, g ? { type:'Feature', properties:{ id, family, ...pattern }, geometry: topojson.feature(H.zoneShapes, g).geometry } : null);
   }
-  return ZONE_FEATURES.get(id);
+  return ZONE_FEATURES.get(shape);
+}
+// the borders and the land with their lakes filled, for a page with lakes: false; made once, when a page first asks
+let DRY = null;
+function dryLand(){
+  if (DRY) return DRY;
+  // by name, since a few countries have no id
+  const filled = Object.fromEntries(topojson.feature(H.topo, H.topo.objects.filled).features.map(f => [f.properties.name, f]));
+  const g = H.land.geometry, polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates, { holes, islands } = H.landLakes, gone = new Set(holes.map(h => h.join()));
+  const coordinates = polys.map((p, i) => p.filter((_, r) => !gone.has(`${i},${r}`))).filter((_, i) => !islands.includes(i));
+  return DRY = { countries: { ...countries, features: countries.features.map(f => filled[f.properties.name] ?? f) }, land: { ...H.land, geometry: { type:'MultiPolygon', coordinates } } };
+}
+// returns whether the lakes changed, and with them the shapes of the zones
+function fillLakes(on){
+  if (on === !!ML.filled) return false;
+  ML.filled = on;
+  const from = on ? dryLand() : { countries, land: H.land };
+  for (const s of ['countries', 'land']) ML.map.getSource(s).setData(from[s]);
+  return true;
 }
 const routeFeature = (id, coords) => ({ type:'Feature', properties:{ id }, geometry:{ type:'LineString', coordinates: coords } });
 const sliceRoute = (coords, t) => t <= 0 ? [] : turf.lineSliceAlong(turf.lineString(coords), 0, t * turf.length(turf.lineString(coords))).geometry.coordinates;
@@ -561,7 +580,7 @@ function mapApply(page, first){
   camera(page, first ? 0 : DUR);
   renderView();
   ML.hl = null; $('hl-label').hidden = true;
-  let zonesChanged = false;
+  let zonesChanged = fillLakes(page.lakes === false);
   for (const id in H.zones) zonesChanged = zoneShow(id, page.zones.includes(id)) || zonesChanged;
   if (zonesChanged) flushZones();
   m.removeFeatureState({ source: 'routes' }); // no route stays highlighted

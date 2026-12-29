@@ -12,6 +12,7 @@ import polylabel from 'polylabel';
 import { check, StoryMap, PageMap, Camera, Markers, Battle, Include, Route, BattlePlan } from './schema.mjs';
 import { alikePairs, describe } from './palette.mjs';
 import { packZones } from './pack.mjs';
+import { filledLakes } from './lakes.mjs';
 import { GEOMETRY_CODE, km2, cutLand, zoneRules, cleanZones } from './clean.mjs';
 import { readZones, saveZones } from './zonefile.mjs';
 import { terrainPlan, tileKeys, tileKey, cutTiles, openZoom } from './terrain.mjs';
@@ -248,7 +249,7 @@ function readPage(mp, { dir, at, own, pid, scope: s }, ctx) {
   const markers = pg.markers;
   return {
     data: { bbox: pg.bbox, camera: pg.camera ?? null, maxZoom: s.maxZoom, zones: pg.zones, routes: pg.routes.map(s.ns), ...(groups.length ? { groups: groups.map(g => g.map(s.ns)) } : {}), markers: markers.map(s.ns), battle,
-      emblem: emblem?.fc ?? null, emblemNames: emblem?.names ?? {}, ...(E.tally ? { tally } : {}) },
+      emblem: emblem?.fc ?? null, emblemNames: emblem?.names ?? {}, ...(E.tally ? { tally } : {}), ...(pg.lakes === false ? { lakes: false } : {}) },
     credits: pg.map_sources, creditsKey: 'map_sources',
     // a place the text links is a marker the page shows
     links: { has: id => markers.includes(id), attr: id => ` data-marker="${esc(s.ns(id))}"`, missing: (name, id) => `[${name}](@${id}) links to the marker "${id}", add it to the markers of page.yaml or link one the page shows`,
@@ -319,7 +320,7 @@ function countryName(f, lang) {
 
 // --- the map bundle: borders, land, labels, the cleaned zones and the terrain plan ---
 // the keys of the bundle that go to the story's base part, which the map asks for as host.part('base')
-export const DEFERRED = ['topo', 'land', 'zoneShapes', 'labels'];
+export const DEFERRED = ['topo', 'land', 'landLakes', 'zoneShapes', 'labels'];
 // The rules and the key of a story's cleaned zones, which clean.mjs makes, and the folder zonefile.mjs keeps them in.
 function zoneInputs(E, M, pages, { where, cache, hash }) {
   const rules = zoneRules(E.zones, M, pages, hash, CODE), { zoneKey } = rules;
@@ -409,14 +410,26 @@ function bundle(content, ctx) {
   const zoneZoom = {};
   for (const pg of pages) for (const z of pg.harita.zones) zoneZoom[z] = Math.max(zoneZoom[z] ?? 0, openZoom(pg.harita.bbox));
 
+  // --- the lakes as land, for the pages with lakes: false ---
+  const dry = pages.filter(pg => pg.harita.lakes === false);
+  const filled = dry.length ? filledLakes({ countries, land, shapes, zones: new Set(dry.flatMap(pg => pg.harita.zones)) }) : null;
+  const packed = { ...shapes };
+  let map = topo;
+  if (filled) {
+    // a second object of one topology shares its arcs, so the filled countries add little to the bundle
+    map = ts.topology({ countries: { type: 'FeatureCollection', features: countries }, filled: { type: 'FeatureCollection', features: filled.countries } }, 1e5);
+    for (const g of [...map.objects.countries.geometries, ...map.objects.filled.geometries]) g.properties = { ...g.properties, tint: tintOf[g.properties.name] };
+    for (const [id, f] of Object.entries(filled.zones)) { packed[`${id}~filled`] = f; zoneZoom[`${id}~filled`] = zoneZoom[id]; }
+  }
+
   // --- families shown on the same page must differ in colour or in pattern ---
   const warnings = alikePairs(M.families, pages.map(p => ({ dir: p.dir, families: [...new Set(p.harita.zones.map(z => zones[z].family))] }))).map(describe);
   // --- elevation: the tiles this story needs, in the store or with --local-assets copied to dist/assets/ ---
   const terrain = { tiles: ctx.objectLink(tileKey('{z}/{x}/{y}')), ranges: ctx.objects.own.plan.ranges, maxzoom: ctx.objects.own.plan.maxzoom };
   const data = {
-    extent: M.extent, maxZoom: M.max_zoom, camera: Camera.parse({}), topo, land: { type: 'Feature', properties: {}, geometry: land.geometry }, terrain, labels,
+    extent: M.extent, maxZoom: M.max_zoom, camera: Camera.parse({}), topo: map, land: { type: 'Feature', properties: {}, geometry: land.geometry }, ...(filled ? { landLakes: filled.land } : {}), terrain, labels,
     zones: Object.fromEntries(Object.values(zones).map(z => [z.id, { family: z.family, name: z.name, area: Math.round(km2(z.feature)) }])),
-    zoneShapes: packZones(shapes, zoneZoom), routes: E.routes, markers: E.markers, battles: E.battles, tally: E.tally,
+    zoneShapes: packZones(packed, zoneZoom), routes: E.routes, markers: E.markers, battles: E.battles, tally: E.tally,
   };
   // what the map alone reads, and the heaviest of the bundle: the page's text does not wait for it. The labels are
   // here since each holds every language beside its rank, so the book's split by language leaves them whole.

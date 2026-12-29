@@ -1,4 +1,4 @@
-# Routes, markers, tally and relief
+# Routes, markers, tally, relief and lakes
 
 ## Routes
 
@@ -115,6 +115,19 @@ camera: { pitch: 55, bearing: 20, exaggeration: 2 }
 `pitch` is the tilt in degrees from straight down, 10 to 60, 50 by default. `bearing` turns the view clockwise from
 north, 0 by default. `exaggeration` multiplies the heights, 2 by default. In 3D the reader can turn and tilt the view
 by dragging with the right mouse button or with Ctrl held, or with two fingers. The next page opens at its own view.
+
+## Lakes
+
+Natural lakes of 100 km2 and more show as water, cut out of the land and the zones. A page that shows a country as a
+flag can have them as land:
+
+```yaml
+lakes: false
+```
+
+The land, the zones, the borders and the coast line lose the lakes together, on that page alone. A lake is filled where
+one country surrounds it whole. A lake that a border crosses stays water, and so does a hole that several touching
+lakes make. A zone fills the lakes it surrounds whole.
 
 The "Map data" list names Natural Earth for borders, coasts and lakes and every elevation source whose area overlaps
 the story's extent, each with the credit its licence asks for.

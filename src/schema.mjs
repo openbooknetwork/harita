@@ -78,6 +78,8 @@ export const PageMap = z.object({
     .refine(c => c !== false, 'pages open flat until the reader picks 3D, so camera: false has no use: remove it'),
   // an emblem drawn on the map while the page is open: plugins/emblems/<kind>.mjs, else one harita ships
   emblem: z.object({ kind: Id }).passthrough().optional(),
+  // the lakes as land while the page is open, for a country drawn as a flag
+  lakes: z.literal(false, 'lakes show as water unless a page has lakes: false, so write false or leave it out').optional(),
   // map data the page draws beyond the base map, credited in an "Other sources" popup on the map
   map_sources: z.array(z.object({ text: Translatable, url: z.string().url().optional() }).strict()).default([]),
   tally: Tally.optional(),

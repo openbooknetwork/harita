@@ -84,7 +84,7 @@ The first ten are kitap's commands, run with the map engine. The last five are h
 |---|---|
 | [Content layout](docs/content.md) | the folders, `site.yaml`, `story.yaml`, `page.yaml`, texts, languages, themes |
 | [Zones](docs/zones.md) | drawing zones, sharing them between stories, `harita zones` |
-| [Routes, markers, tally and relief](docs/map.md) | the rest of what a page puts on the map, and 3D |
+| [Routes, markers, tally, relief and lakes](docs/map.md) | the rest of what a page puts on the map, and 3D |
 | [Battles](docs/battles.md) | battle cards, battle pages, emblems and battle plans |
 | [Images](docs/images.md) | image folders, `harita image`, the sizes |
 | [Building and the site](docs/site.md) | what a build writes, the URLs, the watcher |

@@ -59,6 +59,20 @@ function skirmish(root, side = '{ name: Settlers }') {
   fs.writeFileSync(path.join(root, STORY, 'shared/battles/skirmish-900/battle.yaml'), `lnglat: [-21.9, 64.1]\nname: A skirmish\ndate: "900"\nsides: [${side}]\n`);
 }
 
+test('a page with lakes: false brings the filled shapes, and a story without one keeps its bundle', async () => {
+  const root = copy(), page = `${STORY}/pages/010-landnam/page.yaml`;
+  await make(root);
+  const before = bundleOf(root);
+  assert.ok(!('landLakes' in before));
+  assert.deepEqual(Object.keys(before.topo.objects), ['countries']);
+  append(root, page, 'lakes: false');
+  await make(root);
+  const { parts } = storyParts(path.join(root, 'dist/settlement-of-iceland')), after = parts.base.harita;
+  assert.deepEqual(Object.keys(after.landLakes).sort(), ['holes', 'islands']);
+  assert.ok(after.topo.objects.filled, 'the filled countries share the topology of the others');
+  assert.deepEqual(tc.feature(after.topo, after.topo.objects.countries), tc.feature(before.topo, before.topo.objects.countries));
+});
+
 test('build writes the site index and one page per story', async () => {
   const root = copy(), lines = [];
   const r = await make(root, { log: l => lines.push(l) });
