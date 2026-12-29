@@ -245,6 +245,7 @@ routes: []
 markers: [istanbul, izmir]
 lakes: false                        # optional, the lakes as land, for a country drawn as a flag, see Lakes
 tally: [12000000, 20000000]         # the story's tally by this page, see Tally
+tally_year: 1919                    # optional, the year its figures are from
 sources:
   - "Andrew Mango, Atatürk (1999), ch. 10."
 map_sources:                        # optional, map data the page draws beyond the base map

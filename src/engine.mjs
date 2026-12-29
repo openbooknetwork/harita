@@ -246,10 +246,11 @@ function readPage(mp, { dir, at, own, pid, scope: s }, ctx) {
     if (byId) for (const id of Object.keys(given)) need(figures.some(f => f.id === id), `the tally of story.yaml has no figure "${id}", it has ${figures.map(f => f.id).join(', ')}`);
     if (byId || pg.tally == null) tally = figures.map(f => range(given[f.id]));
   }
+  need(pg.tally_year == null || pg.tally != null, 'tally_year is the year of the figures under tally, and this page gives none: remove it or add tally');
   const markers = pg.markers;
   return {
     data: { bbox: pg.bbox, camera: pg.camera ?? null, maxZoom: s.maxZoom, zones: pg.zones, routes: pg.routes.map(s.ns), ...(groups.length ? { groups: groups.map(g => g.map(s.ns)) } : {}), markers: markers.map(s.ns), battle,
-      emblem: emblem?.fc ?? null, emblemNames: emblem?.names ?? {}, ...(E.tally ? { tally } : {}), ...(pg.lakes === false ? { lakes: false } : {}) },
+      emblem: emblem?.fc ?? null, emblemNames: emblem?.names ?? {}, ...(E.tally ? { tally } : {}), ...(pg.tally_year ? { tallyYear: pg.tally_year } : {}), ...(pg.lakes === false ? { lakes: false } : {}) },
     credits: pg.map_sources, creditsKey: 'map_sources',
     // a place the text links is a marker the page shows
     links: { has: id => markers.includes(id), attr: id => ` data-marker="${esc(s.ns(id))}"`, missing: (name, id) => `[${name}](@${id}) links to the marker "${id}", add it to the markers of page.yaml or link one the page shows`,
@@ -285,7 +286,13 @@ function finish({ story, pages }, ctx) {
   for (const [table, shown] of [[E.routes, shownRoutes], [E.markers, shownMarkers]]) for (const id of Object.keys(table)) if (!shown.has(id)) delete table[id];
   tallyPages(E, pages, ctx);
   // a battle's pages show the tally of the story page before them
-  if (E.tally) { let last = null; for (const pg of pages) if (pg.include) pg.harita.tally = last; else last = pg.harita.tally ?? null; }
+  if (E.tally) {
+    let last = null, year;
+    for (const { include, harita } of pages) if (include) { harita.tally = last; if (year) harita.tallyYear = year; } else { last = harita.tally ?? null; year = harita.tallyYear; }
+    // every value a figure takes: the map loads its pages in parts, and the box keeps the width of the widest from the first
+    const values = of => [...new Map(pages.map(pg => of(pg.harita.tally)).filter(t => t?.[1] > 0).map(t => [t.join(), t])).values()];
+    if (E.tally.figures) E.tally.figures.forEach((f, k) => { f.values = values(t => t?.[k]); }); else E.tally.values = values(t => t);
+  }
   const images = [...pages.flatMap(pg => pg.harita.battle ? E.battles[pg.harita.battle]?.images ?? [] : []), ...[...shownMarkers].map(m => E.markers[m]?.image).filter(Boolean)];
   // A family is one state, so a page shows each family in one zone: two states of one family read as one state divided.
   // check reports it, the build warns, and with --strict the build stops. A set of zones is named once, at its first page.

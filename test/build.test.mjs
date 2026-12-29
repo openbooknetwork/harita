@@ -433,7 +433,7 @@ test("the tally's label and note are story strings, and the map gets each page's
   fs.writeFileSync(cat, text.replace('tally.label: ""', 'tally.label: "Yerleşimciler"'));
   await make(root);
   const b = bundleOf(root);
-  assert.deepEqual(b.tally, { label: { en: 'Settlers', tr: 'Yerleşimciler' }, note: { en: 'Counted from the farms in Landnámabók', tr: 'Counted from the farms in Landnámabók' } });
+  assert.deepEqual(b.tally, { label: { en: 'Settlers', tr: 'Yerleşimciler' }, note: { en: 'Counted from the farms in Landnámabók', tr: 'Counted from the farms in Landnámabók' }, values: [[400, 400], [10000, 20000], [30000, 60000]] });
   // a single figure reaches the map as a range of one
   assert.deepEqual(b.pages.map(p => [p.id, p.tally]), [['landnam', [400, 400]], ['althing', [10000, 20000]], ['kristnitaka', [30000, 60000]],
     ['althing-1012-assembly', [30000, 60000]], ['althing-1012-fight', [30000, 60000]]]);
@@ -492,9 +492,20 @@ test('the map gets the figures of a page in the order of story.yaml, and each ha
   assert.match(fs.readFileSync(path.join(root, STORY, 'i18n/tr.yaml'), 'utf8'), /tally\.people\.label: ""[^]*tally\.people\.note: ""[^]*tally\.silver\.label: ""/);
   await make(root);
   const b = bundleOf(root), both = s => ({ en: s, tr: s });
-  assert.deepEqual(b.tally, { figures: [{ id: 'people', label: both('People'), note: both('Counted'), digits: 2 }, { id: 'silver', label: both('Silver'), note: null, currency: 'USD', digits: 3 }] });
+  assert.deepEqual(b.tally, { figures: [{ id: 'people', label: both('People'), note: both('Counted'), digits: 2, values: [[400, 400], [10000, 20000], [30000, 30000]] }, { id: 'silver', label: both('Silver'), note: null, currency: 'USD', digits: 3, values: [[3612, 3612]] }] });
   const last = [[30000, 30000], [0, 0]];
   assert.deepEqual(b.pages.map(p => p.tally), [[[400, 400], null], [[10000, 20000], [3612, 3612]], last, last, last]);
+});
+
+test('a page says the year of its figures, a battle page has the year before it, and a year needs figures', async () => {
+  const root = copy(); figures(root);
+  append(root, `${STORY}/pages/030-kristnitaka/page.yaml`, 'tally_year: 1311');
+  await make(root);
+  assert.deepEqual(bundleOf(root).pages.map(p => p.tallyYear), [undefined, undefined, 1311, 1311, 1311]);
+  const page = more => schema.check(schema.PageMap, { bbox: [-25, 63, -13, 67], ...more }, 'page.yaml');
+  assert.throws(() => page({ tally: 1, tally_year: 'about 1311' }), /\n  tally_year: the year of the figures is a whole number/);
+  const bare = copy(); append(bare, `${STORY}/pages/010-landnam/page.yaml`, 'tally_year: 900');
+  assert.match(check({ root: bare, story: 'settlement-of-iceland', log: quiet })[0], /tally_year is the year of the figures under tally, and this page gives none/);
 });
 
 test('a figure is written so that both ends of a range keep their size, in every language', () => {

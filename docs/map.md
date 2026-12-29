@@ -89,9 +89,18 @@ Its pages give the figures by id. From the page a figure starts on every page of
 tally: { population: 2000000, income: 4500 }
 ```
 
-A battle's pages show the figures of the story page before them. The map shows the labels and the page's figures in a
+`tally_year` on a page says which year its figures are from, and the box shows it over them. Give it where the reader
+could take the figures for those of the page's date, such as a census of 1860 on a page of 1826 to 1867. It is one
+year for all the figures of the page:
+
+```yaml
+tally: { population: 81734 }
+tally_year: 1860
+```
+
+A battle's pages show the figures of the story page before them, and their year. The map shows the labels and the page's figures in a
 box at its top corner, written for the page's language, such as 12–20 million in English and 12–20 milyon in Turkish.
-A figure under 10,000 is written in full. A figure at 0 is left out, and a page with none has no box. The notes are in
+The box keeps one width through the story, that of its widest figures. A figure under 10,000 is written in full. A figure at 0 is left out, and a page with none has no box. The notes are in
 a panel under the box: pointing at the box, or reaching its sign with the Tab key, shows it, and on a phone a tap on
 the box opens and closes it. A phone shows the first figure in the box and the others in the panel.
 

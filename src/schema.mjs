@@ -83,6 +83,8 @@ export const PageMap = z.object({
   // map data the page draws beyond the base map, credited in an "Other sources" popup on the map
   map_sources: z.array(z.object({ text: Translatable, url: z.string().url().optional() }).strict()).default([]),
   tally: Tally.optional(),
+  // the year the page's figures are from, shown over them: often not the page's own date, as a census is not
+  tally_year: z.number({ error: 'the year of the figures is a whole number, such as tally_year: 1860' }).int().min(1).max(9999).optional(),
 }).strict();
 
 // The battle-plan emblem: troops, movements, water and works at one moment of a battle. Sizes are in metres.

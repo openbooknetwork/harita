@@ -929,14 +929,14 @@ const TALLY = H.tally ? H.tally.figures ?? [H.tally] : [];
 const tallyOf = page => { const all = H.tally.figures ? page.tally ?? [] : [page.tally]; return TALLY.map((f, k) => all[k] && all[k][1] > 0 ? writeFigure(all[k], f, lang()) : null); };
 // The box holds a row per figure, a sign that there is more, and the panel the sign opens: the notes, and on a phone
 // the figures the box has no room for. Only the parts that change are written, so a screen reader reads those alone.
-const TL = { box: null, rows: [], items: [], sign: null };
+const TL = { box: null, year: null, rows: [], items: [], sign: null };
 function tallyInit(){
   if (!TALLY.length) return;
   const box = TL.box = document.createElement('div'); box.className = 'tally'; box.hidden = true; box.classList.toggle('several', TALLY.length > 1);
-  box.innerHTML = `<div class="tl-rows" aria-live="polite">${TALLY.map(() => '<div class="tl-row" aria-atomic="true"><span class="tl-label"></span> <b class="tl-figure"></b></div>').join('')}</div>`
+  box.innerHTML = `<div class="tl-rows" aria-live="polite"><div class="tl-year"></div>${TALLY.map(() => '<div class="tl-row" aria-atomic="true"><span class="tl-label"></span> <b class="tl-figure"></b></div>').join('')}</div>`
     + `<button type="button" class="tl-sign" aria-expanded="false" aria-controls="tally-panel"><span class="tl-info">${ICONS.info}</span><span class="tl-more"><span></span>${ICONS['chevron-right']}</span></button>`
     + `<div class="tl-panel" id="tally-panel">${TALLY.map(() => '<div class="tl-item"><span class="tl-label"></span> <b class="tl-figure"></b><small class="tl-note"></small></div>').join('')}</div>`;
-  TL.rows = [...box.querySelectorAll('.tl-row')]; TL.items = [...box.querySelectorAll('.tl-item')];
+  TL.year = box.querySelector('.tl-year'); TL.rows = [...box.querySelectorAll('.tl-row')]; TL.items = [...box.querySelectorAll('.tl-item')];
   const sign = TL.sign = box.querySelector('.tl-sign'), panel = box.querySelector('.tl-panel');
   // a pointer that hovers shows the panel by CSS, the Tab key opens it on its way, a tap or a key press turns it.
   // A narrow window turns it by a click too: some touch screens say that they hover
@@ -953,7 +953,9 @@ const setText = (node, text) => { if (node && node.textContent !== text) node.te
 function openTally(on){ TL.box.classList.toggle('open', on); TL.sign.setAttribute('aria-expanded', on); }
 function tallyLang(){
   if (!TL.box) return;
-  TALLY.forEach((f, k) => { for (const n of [TL.rows[k], TL.items[k]]) setText(n.querySelector('.tl-label'), L(f.label)); setText(TL.items[k].querySelector('.tl-note'), L(f.note)); });
+  TALLY.forEach((f, k) => { for (const n of [TL.rows[k], TL.items[k]]) setText(n.querySelector('.tl-label'), L(f.label)); setText(TL.items[k].querySelector('.tl-note'), L(f.note));
+    // the style sheet lays every value of the figure out unseen, so the box is as wide on each page as on its widest
+    TL.rows[k].querySelector('.tl-figure').setAttribute('data-values', (f.values ?? []).map(v => writeFigure(v, f, lang())).join('\n')); });
   renderTally(here());
 }
 // a figure at 0, or one the page does not have, is left out, and a page with none has no box
@@ -962,6 +964,7 @@ function renderTally(page){
   const figures = tallyOf(page), first = figures.findIndex(Boolean), more = figures.filter(Boolean).length - 1;
   openTally(false);
   TL.box.hidden = first < 0; if (first < 0) return;
+  TL.year.hidden = !page.tallyYear; if (page.tallyYear) setText(TL.year, new Intl.NumberFormat(lang(), { useGrouping: false }).format(page.tallyYear));
   figures.forEach((text, k) => {
     for (const n of [TL.rows[k], TL.items[k]]) { n.hidden = !text; n.classList.toggle('first', k === first); if (text) setText(n.querySelector('.tl-figure'), text); }
     TL.items[k].classList.toggle('noted', !!TALLY[k].note);

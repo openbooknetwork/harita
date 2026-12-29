@@ -42,6 +42,11 @@
 .tl-row.first .tl-label{display:block}
 .tl-row.first .tl-figure{display:block;font-family:var(--display);font-size:1.357rem;line-height:1.2}
 .tl-row:not(.first){margin-top:.143rem}
+.tl-row:not(.first) .tl-figure{text-align:end}
+.tl-row .tl-figure::after{content:attr(data-values);display:block;height:0;overflow:hidden;visibility:hidden;white-space:pre}
+.tl-year{font-size:.714rem;color:var(--ink-2)}
+/* a figure that starts on a later page takes its width from the first page on, and no height */
+@media (min-width:901px){.tally .tl-row[hidden]{display:flex!important;height:0;margin:0;overflow:hidden;visibility:hidden}}
 .tl-sign{display:none;flex:none;align-items:center;padding:0;border:0;border-radius:3px;background:none;color:var(--ink-2);font:600 .786rem/1.3 var(--body);cursor:inherit}
 .tl-sign:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .tl-info,.tl-more{display:inline-flex;align-items:center}
