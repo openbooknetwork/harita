@@ -399,8 +399,8 @@ function emblemFill(){
 // a highlighted emblem feature keeps its colour and gains an outline, the rest of the emblem fades; a "hit" feature
 // is never drawn, it only widens the area the reader can point at, such as the gaps in a row of ships. An arrow's
 // casing is opaque, so it hides the arrow under it
-const emblemOpacity = id => { const shown = ['case', ['has', 'casing'], 1, 0.92];
-  return ['case', ['to-boolean', ['get', 'hit']], 0, ['has', 'tint'], 1, id == null ? shown : ['case', ['==', ['get', 'id'], id], shown, 0.3]]; };
+const emblemOpacity = id => { const shown = ['case', ['has', 'casing'], 1, ['coalesce', ['get', 'opacity'], 0.92]];
+  return ['case', ['to-boolean', ['get', 'hit']], 0, ['has', 'tint'], 1, id == null ? shown : ['case', ['==', ['get', 'id'], id], shown, ['min', shown, 0.3]]]; };
 const emblemOutline = id => ['all', ['==', ['get', 'id'], id ?? ''], ['!', ['to-boolean', ['get', 'hit']]], ['!', ['has', 'casing']]];
 // pointing at water outlines it and fades nothing: water is ground, not a side
 function emblemLook(id){
@@ -603,6 +603,16 @@ function mapApply(page, first){
   closeBattle();
   if (page.battle && !cardInText()) { clearTimeout(ML.battleTimer); ML.battleTimer = setTimeout(() => { if (here() === page) openBattle(page.battle); }, first ? 300 : DUR * 0.8); }
 }
+// a ring of a blast carries its name and its distance from the centre, written where the ring is highest
+function emblemTags(page){
+  for (const mk of ML.tags ?? []) mk.remove();
+  const km = new Intl.NumberFormat(lang(), { style:'unit', unit:'kilometer', maximumFractionDigits: 1 });
+  ML.tags = (page.emblem?.features ?? []).filter(f => f.properties.tag).map(f => {
+    const { id, tag } = f.properties, el = document.createElement('div'), name = id == null ? null : L(page.emblemNames[id]);
+    el.className = 'emblem-tag'; el.dir = 'auto'; el.textContent = [name, km.format(tag.metres / 1000)].filter(Boolean).join(' · ');
+    return new maplibregl.Marker({ element: el }).setLngLat(tag.at).addTo(ML.map);
+  });
+}
 function mapMarkers(page, redraw){
   const m = ML.map; if (!m || !ML.ready) return;
   if (redraw) for (const id in ML.markers) { const mk = ML.markers[id]; delete ML.markers[id]; mk.getElement().classList.remove('in'); setTimeout(() => mk.remove(), 650); }
@@ -621,6 +631,7 @@ function mapMarkers(page, redraw){
     const mk = new maplibregl.Marker({ element: el, anchor:'top' }).setLngLat(src.lnglat).addTo(m);
     ML.markers[id] = mk; requestAnimationFrame(() => requestAnimationFrame(() => mk.getElement().classList.add('in')));
   });
+  emblemTags(page);
   linkPlaces();
   renderCallouts(page);
   renderLeaders(page);

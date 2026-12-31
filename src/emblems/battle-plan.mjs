@@ -9,6 +9,9 @@
 //   units:  [{ side: carthage, type: infantry, at: [lon, lat], width: 1800, depth: 400, facing: 315, bow: 300 }]
 //   arrows: [{ side: rome, path: [[lon, lat], ...], width: 160, style: dashed }]
 //   clashes: [[lon, lat], ...]           or [{ at: [lon, lat], size: 250 }]
+//   blasts: [{ at: [lon, lat], name: Ground zero, sign: atomic, size: 300,
+//              rings: [{ radius: 1600, name: Total destruction }, { radius: 3000, name: Heavy damage }],
+//              burnt: [{ area: [[lon, lat], ...], name: The burnt city }] }]
 //
 // Unit types: infantry (block with an X), cavalry (block with one diagonal), knights (heavy cavalry, block with two
 // diagonals), pikes (a phalanx or pike block, files with points beyond the front), light (a loose row of squares),
@@ -29,14 +32,19 @@
 // Arrows curve through their points, dashed is a retreat and fire is shooting, drawn as three thin arrows. A later
 // arrow draws over an earlier one. Any unit, arrow, work or water can carry a `name`, shown when the reader points at
 // it. Pieces with the same name highlight together; the others fade, unless the named piece is water. `id` sets the catalogue key, else it comes from the English name.
+// A blast is a point on the ground with rings round it, each `radius` metres from that point, and the land that really
+// burnt. Rings and burnt land are see-through, and each ring
+// carries its name and distance on the map. The atomic sign, a trefoil on a disc, is `size` metres across.
 // harita checks the parameters against BattlePlan in src/schema.mjs before drawing.
 import { buffer, polygon } from '@turf/turf';
 
 const NEUTRAL = '#8c8c8c', WATER = '#5b9bd5', CLASH = '#f4c542';
+// a blast's rings from the innermost out, its burnt land, and the two colours of the atomic sign
+const RINGS = ['#7f1410', '#c8321e', '#e8762c', '#f2b544'], BURNT = '#2b1d1a', SIGN = ['#f7cf2e', '#1c1a17'];
 
 export default function battlePlan(spec, { families = {} } = {}) {
-  const { land = [], water = [], works = [], units = [], arrows = [], clashes = [] } = spec;
-  const all = [...land.flatMap(l => l.area), ...water.flatMap(w => w.path ?? w.area), ...works.flatMap(w => w.path), ...units.map(u => u.at), ...arrows.flatMap(a => a.path), ...clashes.map(clashAt)];
+  const { land = [], water = [], works = [], units = [], arrows = [], clashes = [], blasts = [] } = spec;
+  const all = [...land.flatMap(l => l.area), ...water.flatMap(w => w.path ?? w.area), ...works.flatMap(w => w.path), ...units.map(u => u.at), ...arrows.flatMap(a => a.path), ...clashes.map(clashAt), ...blasts.flatMap(b => [b.at, ...(b.burnt ?? []).flatMap(z => z.area)])];
   // one flat projection around the middle of the plan: metres east and north
   const lon0 = all.reduce((s, p) => s + p[0], 0) / all.length, lat0 = all.reduce((s, p) => s + p[1], 0) / all.length;
   const kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
@@ -59,6 +67,20 @@ export default function battlePlan(spec, { families = {} } = {}) {
   for (const w of water) {
     if (w.area) add([w.area.map(toM)], { ...wet, ...label(w) });
     else add([ribbon(smooth(w.path.map(toM)), w.width ?? 80, w.width ?? 80)], { ...wet, ...label(w) });
+  }
+  for (const b of blasts) {
+    const c = toM(b.at), rings = [...(b.rings ?? [])].sort((p, q) => p.radius - q.radius), far = rings.at(-1)?.radius ?? 0;
+    // each ring is a band from the ring inside it, so no two tints lie on each other, with a firm edge
+    rings.forEach((r, i) => {
+      const inner = i ? rings[i - 1].radius : 0, color = r.color ?? RINGS[rings.length === 1 ? 1 : Math.round(i * (RINGS.length - 1) / (rings.length - 1))];
+      add(inner ? [circle(c, r.radius), circle(c, inner).reverse()] : [circle(c, r.radius)], { color, opacity: 0.34, ...label(r) });
+      add([circle(c, r.radius), circle(c, r.radius - far * 0.008).reverse()], { color, ...label(r), tag: { at: toLL([c[0], c[1] + r.radius]), metres: r.radius } });
+    });
+    for (const z of b.burnt ?? []) {
+      const ring = z.area.map(toM), closed = [...ring, ring[0]];
+      add([ring], { color: BURNT, opacity: 0.3, ...label(z) });
+      add([ribbon(closed, far * 0.01 || 40, far * 0.01 || 40)], { color: BURNT, ...label(z) });
+    }
   }
   for (const w of works) {
     const pts = w.path.map(toM), width = w.width ?? 40, props = { ...look(w.side ?? 'neutral'), ...label(w) };
@@ -83,7 +105,22 @@ export default function battlePlan(spec, { families = {} } = {}) {
     for (const ring of rings) add([ring], { ...look(a.side), ...label(a) });
   }
   for (const c of clashes) add([star(toM(clashAt(c)), c.size ?? 150)], { color: CLASH });
+  // the sign stands on everything else
+  for (const b of blasts) {
+    if (b.sign === 'none') continue;
+    const c = toM(b.at), r = (b.size ?? Math.max(120, ...(b.rings ?? []).map(q => q.radius * 0.16))) / 2;
+    add([circle(c, r)], { color: SIGN[1], ...label(b) });
+    add([circle(c, r * 0.92)], { color: SIGN[0], ...label(b) });
+    for (const ring of trefoil(c, r * 0.76)) add([ring], { color: SIGN[1], ...label(b) });
+  }
   return { type: 'FeatureCollection', features: feats };
+}
+
+const circle = ([x, y], r, n = 96) => [...Array(n)].map((_, k) => [x + r * Math.cos(2 * Math.PI * k / n), y + r * Math.sin(2 * Math.PI * k / n)]);
+// the radiation sign: a disc and three blades of 60 degrees, two of them up, as on the real sign
+function trefoil([x, y], r) {
+  const at = (q, a) => [x + q * Math.cos(a), y + q * Math.sin(a)], arc = (q, a) => [...Array(13)].map((_, k) => at(q, a + (k / 12 - 0.5) * Math.PI / 3));
+  return [circle([x, y], r * 0.2, 32), ...[0, 1, 2].map(i => { const a = Math.PI / 6 + i * Math.PI * 2 / 3; return [...arc(r, a), ...arc(r * 0.3, a).reverse()]; })];
 }
 
 const clashAt = c => Array.isArray(c) ? c : c.at;

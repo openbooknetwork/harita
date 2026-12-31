@@ -135,6 +135,11 @@ emblem:
   units:   [{ side: carthage, type: infantry, at: [lon, lat], width: 1800, depth: 400, facing: 315, bow: 300 }]
   arrows:  [{ side: rome, path: [[lon, lat], ...], width: 160, style: dashed }]
   clashes: [[lon, lat], { at: [lon, lat], size: 250 }]
+  blasts:
+    - at: [lon, lat]
+      name: Below the bomb
+      rings: [{ radius: 1600, name: Total destruction }, { radius: 3000, name: Heavy damage }]
+      burnt: [{ area: [[lon, lat], ...], name: The burnt city }]
 ```
 
 - `side` is a family of the story, or of the battle on a battle's page, `neutral` for grey, or a hex colour. Water
@@ -151,6 +156,10 @@ emblem:
   earlier one.
 - A work is a straight wall `width` metres thick, a zigzag with `style: trench`, or a row of links `width` metres wide
   with `style: chain`, for a boom across a harbour.
+- A blast marks the ground below a bomb with the atomic sign, `size` metres across, or no sign with `sign: none`. Each
+  ring lies `radius` metres from that point, true to scale, and shows its name and distance on the map. Rings go from dark
+  red inside to yellow outside unless a ring sets its own hex `color`. `burnt` outlines the land that really burnt, which is
+  seldom a circle.
 - Any unit, arrow, work or water can carry a `name`, shown when the reader points at it. Pieces with the same `id`
   highlight together, and other languages come from the catalogue as for any emblem.
 
