@@ -89,7 +89,9 @@ export const PageMap = z.object({
 
 // The battle-plan emblem: troops, movements, water and works at one moment of a battle. Sizes are in metres.
 export const UNIT_TYPES = ['infantry', 'cavalry', 'knights', 'pikes', 'light', 'archers', 'irregular', 'elephants', 'chariots', 'siege', 'artillery',
-  'armour', 'aircraft', 'ships', 'submarines', 'camp', 'square', 'fort', 'wagons', 'wagon-fort', 'handguns', 'pavises'];
+  'armour', 'aircraft', 'ships', 'submarines', 'camp', 'square', 'fort', 'wagons', 'wagon-fort', 'handguns', 'pavises',
+  'fighter', 'dive-bomber', 'heavy-bomber', 'transport-plane', 'carrier', 'battleship', 'cruiser', 'destroyer', 'merchant', 'landing-craft',
+  'v1', 'v2', 'paratroops', 'rocket-launcher'];
 const LngLat = z.tuple([Lon, Lat]);
 const Piece = { name: Translatable.optional(), id: z.string().min(1).optional() }; // a named piece shows on pointing
 const PlanSide = z.string().min(1); // a family of the story, neutral or a hex colour, checked when drawing

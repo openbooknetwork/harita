@@ -187,6 +187,24 @@ emblem:
 | `wagon-fort` | carts chained in an oval ring, boards outwards | a wagon fort, `depth` 0.6 of `width` unless set |
 | `handguns`   | a loose row of squares with a barrel each | handgunners, arquebusiers, musketeers  |
 | `pavises`    | a row of tall shields                 | pavise bearers, a shield wall           |
+| `fighter` | planes in a V | fighters |
+| `dive-bomber` | cranked wings, fixed wheels | dive bombers |
+| `heavy-bomber` | four engines, twin tail | heavy bombers |
+| `transport-plane` | two engines, a wide body | transport planes |
+| `carrier` | a flat deck with a bridge at its edge | aircraft carriers |
+| `battleship` | a hull with three big turrets | battleships |
+| `cruiser` | a slimmer hull with two turrets | cruisers |
+| `destroyer` | a small narrow hull, two funnels | destroyers, escorts |
+| `merchant` | a blunt hull with holds | merchant ships, troopships |
+| `landing-craft` | an open box, ramp down | landing craft |
+| `v1` | a small body with short wings | V-1 flying bombs |
+| `v2` | a rocket with fins | V-2 rockets |
+| `paratroops` | parachutes, upright on the map | airborne troops |
+| `rocket-launcher` | rockets on a rack | Katyusha, Nebelwerfer |
+
+The types from `fighter` down are silhouettes seen from above. In the same `width` and `depth` a destroyer draws
+smaller than a battleship and a fighter smaller than a heavy bomber. `count` sets how many a unit shows, and `rows` the
+lines of ships. A single carrier or battleship is the default, so give it `width` alone or set `depth` to its length.
 
 A battle plan of one or two kilometres needs a closer zoom than the default, so a battle with battle plans sets
 `max_zoom` in `battle.yaml`. The example's battle draws one.

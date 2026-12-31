@@ -26,6 +26,8 @@
 // the enemy), pavises (a row of tall shields). The rows take `count`.
 // A work with style trench zigzags, one with style chain is a row of links, such as a boom across a harbour, and the
 // default is a straight wall.
+// Ships, planes, rockets and troops of the 20th century, such as carrier, fighter, v2 or paratroops, are in
+// silhouettes.mjs.
 // `facing` is the compass bearing the unit faces. `width` runs along its front, `depth` front to back.
 // `bow` bends the front: positive pushes the centre towards the enemy, negative draws it back.
 // `side` is a family of the story, or of the battle on a battle's page, `neutral` for a grey, or a hex colour.
@@ -37,6 +39,7 @@
 // carries its name and distance on the map. The atomic sign, a trefoil on a disc, is `size` metres across.
 // harita checks the parameters against BattlePlan in src/schema.mjs before drawing.
 import { buffer, polygon } from '@turf/turf';
+import { SILHOUETTES, silhouette, silhouetteDepth } from './silhouettes.mjs';
 
 const NEUTRAL = '#8c8c8c', WATER = '#5b9bd5', CLASH = '#f4c542';
 // a blast's rings from the innermost out, its burnt land, and the two colours of the atomic sign
@@ -91,7 +94,7 @@ export default function battlePlan(spec, { families = {} } = {}) {
   }
   // a named row of pieces gets an undrawn footprint, so the reader can point at the gaps as well as the pieces
   const gappy = new Set(['light', 'archers', 'irregular', 'elephants', 'chariots', 'siege', 'ships', 'submarines', 'artillery', 'aircraft',
-    'wagons', 'wagon-fort', 'handguns', 'pavises']);
+    'wagons', 'wagon-fort', 'handguns', 'pavises', ...Object.keys(SILHOUETTES)]);
   for (const u of units) {
     if (u.name != null && gappy.has(u.type)) add([footprint(u, toM)], { ...look(u.side), ...label(u), hit: true });
     for (const rings of unitShapes(u, toM)) add(rings, { ...look(u.side), ...label(u) });
@@ -131,12 +134,13 @@ const fail = msg => { throw new Error(`battle-plan: ${msg}`); };
 // --- units: drawn in local coordinates (u along the front to the right, v towards the enemy), then bent and placed ---
 function unitShapes(u, toM) {
   const type = u.type ?? 'infantry', W = u.width, D = depthOf(u);
-  const [cx, cy] = toM(u.at), th = (u.facing ?? 0) * Math.PI / 180, bow = u.bow ?? 0;
+  const [cx, cy] = toM(u.at), th = bearing(u), bow = u.bow ?? 0;
   const fx = Math.sin(th), fy = Math.cos(th), rx = Math.cos(th), ry = -Math.sin(th);
   // only a bent front needs extra points along its edges
   const place = ring => (bow ? densify(ring, Math.max(W, D) / 40) : ring).map(([a, b]) => { const v = b + bow * (1 - (2 * a / W) ** 2); return [cx + a * rx + v * fx, cy + a * ry + v * fy]; });
   const w = W / 2, d = D / 2, gap = Math.min(W, D) * 0.07;
   const A = [-w, -d], B = [w, -d], C = [w, d], E = [-w, d], O = [0, 0];
+  if (SILHOUETTES[type]) return silhouette(u, W, D).map(rings => rings.map(place));
   if (type === 'infantry') // four triangles split by an X
     return [[A, B, O], [B, C, O], [C, E, O], [E, A, O]].map(t => [place(inset(t, [0, gap, gap]))]);
   if (type === 'cavalry') // two triangles split by one diagonal
@@ -246,7 +250,8 @@ function unitShapes(u, toM) {
   }
 }
 const rect = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-const depthOf = u => u.depth ?? (u.type === 'wagon-fort' ? u.width * 0.6 : Math.max(60, u.width / 5));
+const bearing = u => SILHOUETTES[u.type]?.upright ? 0 : (u.facing ?? 0) * Math.PI / 180;
+const depthOf = u => u.depth ?? (SILHOUETTES[u.type] ? silhouetteDepth(u) : null) ?? (u.type === 'wagon-fort' ? u.width * 0.6 : Math.max(60, u.width / 5));
 const ellipse = (a, b, n) => [...Array(n)].map((_, k) => [a * Math.cos(2 * Math.PI * k / n), b * Math.sin(2 * Math.PI * k / n)]);
 // wagons l long and t deep at the given centres, each along its direction: a body with two wheels on the inner side,
 // a board on the outer side and a chain to the next wagon. Outer is the left of the direction for a row, away from
@@ -287,7 +292,7 @@ function clip(poly, nx, ny, c) {
 
 // the rectangle a unit stands in, placed and bent like the unit
 function footprint(u, toM) {
-  const W = u.width, D = depthOf(u), [cx, cy] = toM(u.at), th = (u.facing ?? 0) * Math.PI / 180, bow = u.bow ?? 0;
+  const W = u.width, D = depthOf(u), [cx, cy] = toM(u.at), th = bearing(u), bow = u.bow ?? 0;
   const fx = Math.sin(th), fy = Math.cos(th), rx = Math.cos(th), ry = -Math.sin(th), w = W / 2, d = D / 2;
   // a wagon fort can be pointed at anywhere inside its ring
   return (u.type === 'wagon-fort' ? ellipse(w, d, 64) : densify([[-w, -d], [w, -d], [w, d], [-w, d]], Math.max(W, D) / 40)).map(([a, b]) => { const v = b + bow * (1 - (2 * a / W) ** 2); return [cx + a * rx + v * fx, cy + a * ry + v * fy]; });
